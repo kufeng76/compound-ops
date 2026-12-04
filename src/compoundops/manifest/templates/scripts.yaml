@@ -1,0 +1,58 @@
+# Project with existing ops scripts — CompoundOps drives what you already have.
+# Replace hosts/users/workdir and script paths to match the real project.
+# Schema: docs/architecture.md (section 5). Validate with: compoundops validate
+
+project:
+  name: my-project
+  description: Service operated through existing scripts/
+
+environments:
+  dev:
+    type: local
+  test:
+    type: ssh
+    host: test-host
+    user: deploy
+    workdir: /srv/my-project
+  prod:
+    type: ssh
+    host: prod-host
+    user: deploy
+    protected: true
+    hosts:
+      web:
+        host: web-prod
+        user: deploy
+      compute:
+        host: compute-prod
+        user: deploy
+
+services:
+  api:
+    type: process
+    health:
+      type: http
+      url: http://localhost:8000/health
+    logs:
+      paths: [logs/api.log]
+  worker:
+    type: process
+    host: compute
+    health:
+      type: process
+      pattern: my_worker
+
+dependencies:
+  - name: mysql
+    check: mysqladmin ping
+  - name: redis
+    check: redis-cli ping
+
+test:
+  command: ./scripts/test.sh
+  timeout: 600
+deploy:
+  command: ./scripts/deploy.sh
+  timeout: 900
+rollback:
+  command: ./scripts/rollback.sh

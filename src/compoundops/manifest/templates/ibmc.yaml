@@ -1,0 +1,69 @@
+# iBMC (Huawei server BMC, Redfish) OS-provisioning manifest template — remote
+# OS install on bare-metal servers driven from the operator machine over the
+# BMC's Redfish API. Scaffold via `compoundops init --template ibmc`, then fill
+# in real hosts following docs/ibmc-provision-zh.md (survey, field mapping,
+# wrapper skeletons, read-only-first path).
+# Schema: docs/architecture.md (section 5). Validate with: compoundops validate
+
+project:
+  name: my-server
+  description: Huawei iBMC (Redfish) remote OS install — trigger-only wrapper task
+  version_command: scripts/ibmc-status.sh --version   # BMC firmware version, captured into run records
+
+environments:
+  lab:                            # 试验机：免审批跑通流程（inspect/health 只读）
+    type: local                   # the OPERATOR machine: curl reaches the BMC
+    env:
+      IBMC_HOST: ${IBMC_LAB_HOST}     # references, never values; resolved at run time
+      IBMC_USER: ${IBMC_LAB_USER}
+      IBMC_PASS: ${IBMC_LAB_PASS}
+      IBMC_ISO_URL: ${IBMC_LAB_ISO_URL}
+  prod:                           # 生产裸机：APPLY 需 --approve + 人工审批链（ledger）
+    type: local
+    protected: true
+    env:
+      IBMC_HOST: ${IBMC_PROD_HOST}
+      IBMC_USER: ${IBMC_PROD_USER}
+      IBMC_PASS: ${IBMC_PROD_PASS}
+      IBMC_ISO_URL: ${IBMC_PROD_ISO_URL}
+
+services:
+  bmc:
+    type: process                 # informational; core uses health/logs below
+    health:
+      type: command               # GET Systems/1 — power state / health / model
+      command: scripts/ibmc-status.sh
+    logs:
+      command: scripts/ibmc-status.sh   # thin wrapper: BMC-side "logs" = system status JSON
+
+dependencies: []                  # e.g. - {name: iso-fileserver, check: ./scripts/check-iso-server.sh}
+
+# test:                          # 装机模板不预填 test；系统装好后按项目自身测试补
+# deploy:                        # OS 装完后的应用部署属于项目自己的 manifest
+# rollback:
+
+tasks:
+  install-os:                     # APPLY-only + approval-gated on prod
+    command: scripts/ibmc-install-os.sh
+    timeout: 120                  # three HTTP calls — trigger only, no install waiting
+
+read_only_commands:
+  - scripts/ibmc-status.sh        # facts + version_command usable in READ mode
+
+resources:
+  disk:
+    - path: .
+      warn_percent: 85            # the operator machine's own disk
+
+diagnose:
+  facts:
+    - name: bmc-system
+      command: scripts/ibmc-status.sh
+
+# 操作机侧变量名：redaction 从操作机环境取值脱敏（wrapper 内经 env 展开后
+# 以 IBMC_USER/IBMC_PASS 形式出现）
+secrets:
+  - IBMC_LAB_USER
+  - IBMC_LAB_PASS
+  - IBMC_PROD_USER
+  - IBMC_PROD_PASS

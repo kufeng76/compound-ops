@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin.json",
+  "name": "compound-ops",
+  "description": "Agentic delivery and operations behind hard safety rails: deploys, health checks and evidence-driven diagnosis through the compoundops CLI, with approval gates and operational memory.",
+  "version": "0.20.0",
+  "author": {
+    "name": "kufeng76"
+  },
+  "homepage": "https://github.com/kufeng76/compound-ops",
+  "repository": "https://github.com/kufeng76/compound-ops",
+  "license": "Apache-2.0",
+  "keywords": [
+    "devops",
+    "deployment",
+    "operations",
+    "sre",
+    "agent"
+  ]
+}

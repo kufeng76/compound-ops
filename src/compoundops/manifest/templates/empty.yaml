@@ -1,0 +1,18 @@
+# Minimal skeleton — the fastest valid start. Everything except project and
+# one environment is optional; add sections as you adopt workflows.
+# Schema: docs/architecture.md (section 5). Validate with: compoundops validate
+
+project:
+  name: my-project
+  description: What this project is, in one line
+
+environments:
+  dev:
+    type: local
+
+# services:            # optional — add when you want health/verify/diagnose
+#   api:
+#     health: {type: http, url: "http://localhost:8000/health"}
+
+# test:                # optional — point at existing scripts, never invent new ones
+#   command: ./scripts/test.sh

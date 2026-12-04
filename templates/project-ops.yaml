@@ -1,0 +1,87 @@
+# CompoundOps project ops manifest template.
+# Copy to <project>/.ops/project-ops.yaml via `compoundops init` and edit.
+# Schema: docs/architecture.md (section 5). Validate by loading any command.
+
+project:
+  name: my-project
+  description: What this project is, in one line
+
+environments:
+  dev:
+    type: local
+  test:
+    type: ssh
+    host: test-host            # ssh alias or hostname; keys come from ssh-agent/~/.ssh/config
+    user: deploy
+    workdir: /srv/my-project
+#     password_env: FIELD_SSH_PW  # password-only field servers: OPERATOR env var
+#                                  # holding the password (the value NEVER goes in
+#                                  # the manifest); must also be under secrets below
+#     env:                      # env vars for EVERY command in this environment
+#       LD_LIBRARY_PATH: /usr/lib64   # ${VAR} expands from the operator env
+  prod:
+    type: ssh
+    host: prod-host
+    user: deploy
+    protected: true            # APPLY on this environment requires --approve
+    hosts:                     # optional named host roles for multi-host services
+      web:
+        host: web-prod
+        user: deploy
+      compute:
+        host: compute-prod
+        user: deploy
+
+services:
+  api:
+    type: process
+    health:
+      type: http               # http | process | port | command
+      url: http://localhost:8000/health
+    logs:
+      paths: [logs/api.log]    # tailed by diagnose; declare what exists
+      # command: docker logs --tail 50 api   # OR one command channel
+      #                                 (paths and command are mutually exclusive)
+  worker:
+    type: process
+    host: compute              # optional: named host role from the environment
+    health:
+      type: process
+      pattern: my_worker       # pgrep pattern
+  frontend:
+    type: nginx
+    health:
+      type: http
+      url: http://localhost/
+
+dependencies:
+  - name: mysql
+    check: mysqladmin ping     # read-only command; must exit 0 when healthy
+  - name: redis
+    check: redis-cli ping
+
+test:
+  command: ./scripts/test.sh
+  timeout: 600
+deploy:
+  command: ./scripts/deploy.sh
+  timeout: 900
+rollback:
+  command: ./scripts/rollback.sh
+
+read_only_commands: []         # extra programs allowed in READ mode (e.g. bin/status.sh)
+resources:                     # scope disk warnings to what this project cares about
+  disk:
+    - path: .
+      warn_percent: 85         # omitted resources = one rule: df -h . at 85%
+
+# diagnose:                    # extra read-only facts for `compoundops diagnose`
+#   facts:                     # the DECLARER owns read-safety of these commands
+#     - name: containers
+#       command: docker ps -a
+# tasks:                        # custom jobs through `compoundops run <name>`
+#   build-index:                # same run-record/evidence/approval discipline
+#     command: sh scripts/build-index.sh
+#     timeout: 3600
+#     verify: health            # optional: health-check after success
+secrets: []                    # env var names whose values are redacted from run records

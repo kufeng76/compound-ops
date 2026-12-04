@@ -1,0 +1,68 @@
+# PostgreSQL instance-ops manifest template — read-only status + backup task
+# driven by the engine's own client (psql/pg_dump/pg_isready), connection info
+# from env vars. Scaffold via `compoundops init --template postgres`, then fill
+# in real connection info following docs/db-ops-zh.md.
+# Schema: docs/architecture.md (section 5). Validate with: compoundops validate
+
+project:
+  name: my-postgres
+  description: PostgreSQL instance ops — read-only status + backup task
+  version_command: scripts/postgres-status.sh --version   # engine version, captured into run records
+
+environments:
+  lab:                            # 试验库：免审批跑通流程（inspect/health 只读）
+    type: local                   # operator machine runs the client over the network
+    env:
+      DB_HOST: ${POSTGRES_LAB_HOST}   # references, never values; resolved at run time
+      DB_PORT: ${POSTGRES_LAB_PORT}
+      DB_NAME: ${POSTGRES_LAB_NAME}
+      DB_USER: ${POSTGRES_LAB_USER}
+      DB_PASSWORD: ${POSTGRES_LAB_PASSWORD}
+  prod:                           # 生产库：APPLY 需 --approve + 人工审批链（ledger）
+    type: local                   # 想上库机执行就改 type: ssh（wrapper 零改动）
+    protected: true
+    env:
+      DB_HOST: ${POSTGRES_PROD_HOST}
+      DB_PORT: ${POSTGRES_PROD_PORT}
+      DB_NAME: ${POSTGRES_PROD_NAME}
+      DB_USER: ${POSTGRES_PROD_USER}
+      DB_PASSWORD: ${POSTGRES_PROD_PASSWORD}
+
+services:
+  postgres:
+    type: process                 # informational; core uses health/logs below
+    health:
+      type: command               # client exit code is the verdict
+      command: scripts/postgres-status.sh
+    logs:
+      command: scripts/postgres-status.sh   # thin wrapper reuse (ibmc precedent); error-log tail is a user extension
+
+dependencies: []                  # the database IS the managed service here
+
+# test:                          # schema migration belongs to the app project's
+# deploy:                        # own manifest — this scaffold is instance ops
+# rollback:
+
+tasks:
+  backup:                         # APPLY-only + approval-gated on prod
+    command: scripts/postgres-backup.sh
+    timeout: 3600                 # dump runs to completion (not trigger-only)
+
+read_only_commands:
+  - scripts/postgres-status.sh    # facts + version_command usable in READ mode
+
+resources:
+  disk:
+    - path: backups               # dump 涨盘是 DB 场景 disk 规则的真正用途
+      warn_percent: 80            # dir missing → df fails → percent null，不误报
+
+diagnose:
+  facts:
+    - name: postgres-status
+      command: scripts/postgres-status.sh
+
+secrets:
+  - POSTGRES_LAB_USER             # operator-side names：redactor 替换的是这些变量
+  - POSTGRES_LAB_PASSWORD         # 的值（值在 operator 侧，DB_PASSWORD 由其解析）
+  - POSTGRES_PROD_USER
+  - POSTGRES_PROD_PASSWORD

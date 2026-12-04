@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "compound-ops",
+  "description": "The CompoundOps skill for Claude Code: agentic delivery and operations behind READ / PLAN / APPLY safety rails.",
+  "owner": {
+    "name": "kufeng76",
+    "url": "https://github.com/kufeng76"
+  },
+  "plugins": [
+    {
+      "name": "compound-ops",
+      "source": "./",
+      "description": "Run deploys, health checks and incident diagnosis through the compoundops CLI with approval gates, run records and operational memory.",
+      "category": "deployment",
+      "homepage": "https://github.com/kufeng76/compound-ops"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+# Platform-target manifest template — deploy/verify targets live on a PaaS or a
+# proprietary ops platform, driven by its CLI/API from this operator machine.
+# Scaffold via `compoundops init --template platform-cli`, then fill in real
+# commands following docs/platform-integration-zh.md (six-question survey,
+# field mapping, wrapper skeletons).
+# Schema: docs/architecture.md (section 5). Validate with: compoundops validate
+
+project:
+  name: my-project
+  description: Service deployed on a PaaS / ops platform via its CLI from this machine
+  version_command: scripts/paas-status.sh --version   # captured into run records on deploy
+
+environments:
+  dev:                            # the OPERATOR machine: where the platform CLI + token live
+    type: local
+    env:
+      PAAS_TOKEN: ${PAAS_TOKEN}   # reference, never the value; injected at run time
+  prod:
+    type: local                   # also the operator machine — platform creds define the env
+    protected: true               # APPLY (deploy/rollback/run) requires --approve
+
+services:
+  app:
+    type: platform                # informational; core uses health/logs below
+    health:
+      type: command               # http | process | port | command — platform targets: command/http
+      command: scripts/paas-status.sh   # read-only; auto-trusted in READ mode
+    logs:
+      command: scripts/paas-logs.sh     # one command channel; drop the whole logs block if the platform offers none
+
+dependencies: []                  # e.g. - {name: paas-db, check: scripts/paas-db-ping.sh}
+# test:                           # optional — start with the read-only path (guide section 5)
+#   command: ./scripts/paas-smoke.sh
+#   timeout: 600
+deploy:
+  command: ./scripts/paas-deploy.sh   # wrapper around the platform CLI/API (write op)
+  timeout: 900
+rollback:
+  command: ./scripts/paas-rollback.sh
+  timeout: 600
+
+read_only_commands:
+  - scripts/paas-logs.sh          # logs.command is NOT auto-trusted; declare it here
+                                 # to fetch logs in READ mode (diagnose/verify)
+
+resources:
+  disk:
+    - path: .
+      warn_percent: 85            # the operator machine's own disk
+
+diagnose:
+  facts:                          # platform-side facts; the DECLARER owns read-safety
+    - name: platform-app
+      command: scripts/paas-status.sh
+
+tasks:                           # platform-specific jobs via `compoundops run <name>`
+  scale-out:
+    command: sh scripts/paas-scale.sh   # write op — same APPLY gate + evidence as deploy
+    timeout: 600
+    verify: health               # optional: health-check after success
+
+secrets:
+  - PAAS_TOKEN                   # value redacted from run records / commands.log

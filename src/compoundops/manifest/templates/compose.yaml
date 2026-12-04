@@ -1,0 +1,48 @@
+# docker-compose stack — services run under one compose project on a single host.
+# Replace 'my-project' and adjust service names/ports to your compose file.
+# Schema: docs/architecture.md (section 5). Validate with: compoundops validate
+
+project:
+  name: my-project
+  description: docker-compose stack
+
+environments:
+  dev:
+    type: local
+  test:
+    type: ssh
+    host: test-host
+    user: deploy
+    workdir: /srv/my-project
+
+services:
+  api:
+    type: process
+    health:
+      type: http
+      url: http://localhost:8000/health
+  worker:
+    type: process
+    health:
+      type: command
+      command: docker compose ps worker | grep -q "running"
+  frontend:
+    type: nginx
+    health:
+      type: http
+      url: http://localhost/
+
+dependencies:
+  - name: database
+    check: docker compose exec -T db mysqladmin ping -h localhost
+  - name: cache
+    check: docker compose exec -T redis redis-cli ping
+
+test:
+  command: docker compose run --rm api ./scripts/test.sh
+  timeout: 600
+deploy:
+  command: docker compose up -d --build
+  timeout: 900
+rollback:
+  command: docker compose up -d --no-build

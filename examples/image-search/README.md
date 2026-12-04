@@ -1,0 +1,57 @@
+# image-search — CompoundOps V0.1 demo project
+
+A **simulated** image-search system with the same shape as the real one
+(api / vector-search on Ascend / nginx frontend / mysql-redis-kafka), so the
+full CompoundOps loop can be demonstrated safely on any machine. Services are
+state files under `state/`; "CANN runtime environment" is the file
+`state/cann-env`. Nothing about this project is hardcoded in compoundops —
+[.ops/project-ops.yaml](.ops/project-ops.yaml) is the entire contract.
+
+## Run the demos
+
+From this directory (or anywhere, using `--project-dir`):
+
+```bash
+# make the compoundops CLI importable (or pip install -e the repo)
+export PYTHONPATH=../../src
+COMPOUNDOPS="../../.venv/bin/python -m compoundops"
+
+sh demos/run-demo-a.sh   # deploy: test -> plan -> apply -> health -> verify + prod gate
+sh demos/run-demo-b.sh   # diagnose: fabricated fault -> evidence report
+sh demos/run-demo-c.sh   # experience reuse: incident -> lesson -> next deploy blocked
+sh demos/run-all.sh      # all three
+```
+
+Each demo resets the environment first, so they are repeatable and
+order-independent.
+
+## Demo C — the point of CompoundOps
+
+1. fresh node has no CANN runtime env → `deploy` fails at vector-search
+2. `diagnose` collects evidence (health FAIL + `libascendcl.so not found` log tail)
+3. operator fixes the env, redeploys, verifies
+4. `learn` captures the lesson → candidate EXP-0001; a human reviews it,
+   adds a machine-runnable preflight check, and verifies it
+5. CANN breaks again → the next `deploy` is **blocked before execution** by
+   EXP-0001's preflight check (exit 2) until the environment is fixed
+
+One incident made the next similar operation mechanically safer.
+
+## Mapping to the real image-search project
+
+This simulation proves the loop locally. Against the real system, the same
+steps run unchanged — only the manifest changes:
+
+```yaml
+environments:
+  test: {type: ssh, host: test-web, user: deploy, workdir: /srv/image-search,
+         hosts: {compute: {host: test-npu-01, user: deploy}}}
+services:
+  vector-search:
+    host: compute            # runs on the Ascend node
+    health: {type: process, pattern: vector_search}
+```
+
+plus the project's **existing** test/deploy/rollback scripts and real health
+commands (`mysqladmin ping`, `redis-cli ping`, HTTP endpoints). CompoundOps
+prefers existing project automation over inventing new automation.

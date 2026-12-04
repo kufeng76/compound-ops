@@ -1,0 +1,28 @@
+name: Feature request
+description: A capability compoundops should have, or a deployment shape it should support
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what makes it painful today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should change
+      description: The behavior you would like. A sketch of the manifest or of the command output helps.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today
+      description: Existing scripts or tools you use for this in the meantime.
+  - type: checkboxes
+    id: boundaries
+    attributes:
+      label: Scope check
+      options:
+        - label: This fits CompoundOps as a small, embeddable toolkit — not a web UI, database, monitoring platform or Kubernetes operator.
+          required: true

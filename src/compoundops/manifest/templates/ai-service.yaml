@@ -1,0 +1,103 @@
+# AI/算法服务 ops manifest 模板 — 模型 Web(容器交付)+ 远端推理/提取服务 +
+# 向量库三层,跑在加速器(GPU/NPU)主机上。形态来自一个真实 ReID 试点
+# (实战范例见 docs/benchmark-case-template-zh.md 填写示例)。
+# Scaffold via `compoundops init --template ai-service`,按注释把 host/port/
+# 容器名换成真实值。Schema: docs/architecture.md (section 5).
+# Validate with: compoundops validate
+
+project:
+  name: my-ai-service
+  description: AI service — model web + extract + vector db ops
+  # version_command 用 docker inspect 读容器镜像 tag,而不是 git rev-parse:
+  # 这类交付是 rsync 推到目标机、目标机不是 git 仓库,git 版本拿不到
+  # (试点复盘 P2-3)。APPLY 时自动采集进 run 记录与 evidence/version.txt。
+  version_command: docker inspect --format '{{.Image}}' my-web-container
+
+environments:
+  dev:
+    type: local
+  test:
+    type: ssh
+    host: gpu-host
+    user: deploy
+    workdir: /srv/my-ai-service
+    env:
+      # 宿主机库路径缺陷的绕行(LD_LIBRARY_PATH)声明在环境级:该环境所有
+      # 命令统一继承,不用逐条写进每个 command(试点实战:旧 libcurl 盖住
+      # 系统库,原 5 条命令各写一遍前缀)。
+      LD_LIBRARY_PATH: /usr/lib64
+      # 昇腾 NPU(信创)机器:CANN 运行时环境也在这里声明——向量/推理容器
+      # 缺 CANN 环境会启动失败(试点实战 EXP-0002:vector-search 起不来,
+      # 根因正是运行时环境缺失)。按实际安装路径改:
+      # LD_LIBRARY_PATH: /usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/lib64
+      # ASCEND_HOME_PATH: /usr/local/Ascend/ascend-toolkit/latest
+
+services:
+  # health 全部用 command 型 curl 而不是 http 型:command 探测在目标环境的
+  # 机器上执行(ssh 到目标机后 curl 127.0.0.1),与实际服务路径一致,同一条
+  # 命令两端结果才可比;http 型是从操作机发起,路径不同。
+  web:
+    type: process
+    health:
+      type: command
+      command: curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/api/status
+    logs:
+      # 故障证据大头在容器日志(试点复盘 P1-2):docker logs 作日志通道,
+      # deploy 失败时自动采 service-<name>-logs.txt 进 evidence。
+      command: docker logs --tail 200 my-web-container
+  extract:
+    type: process
+    health:
+      type: command
+      command: curl -fsS -o /dev/null --max-time 5 http://gpu-host:8005/version
+  vector-db:
+    type: process
+    health:
+      type: command
+      command: curl -fsS -o /dev/null --max-time 5 http://gpu-host:18080/health
+
+dependencies: []              # 先留空:开发态依赖常自身不健康,预填只是噪声
+                              # (试点反例);接了真实依赖再逐个补 {name, check}
+
+test:
+  command: pytest -q
+  timeout: 600
+
+deploy:
+  command: sh scripts/deploy.sh
+  timeout: 900
+rollback:
+  command: sh scripts/rollback.sh
+  timeout: 300
+
+tasks:
+  # 长时建模/数据处理任务进 run 体系而不是手工 nohup:有 run 记录、evidence
+  # 与断连保护(试点复盘 P2-1——ssh 断了任务变黑箱)。verify: health 让任务
+  # 完成后自动核一层服务健康。
+  build-index:
+    command: docker exec my-web-container my-cli build --config /app/config.json
+    timeout: 3600
+    verify: health
+
+resources:
+  disk:
+    # 涨盘规则指向数据盘而非部署目录(试点复盘 P1-1:模型/索引把数据盘撑爆,
+    # 默认的 df -h . 看部署目录根本看不见)。路径按真实挂载点改。
+    - path: /data
+      warn_percent: 85
+
+diagnose:
+  facts:
+    # 容器视角 + 加速器视角:facts 在 READ 模式执行,命令须过只读白名单
+    # (docker ps/inspect、nvidia-smi/npu-smi 均内置只读放行)。GPU 机器用
+    # nvidia-smi;昇腾 NPU(信创)机器换 npu-smi info——并把 CANN 运行时
+    # 环境在 environments.*.env 里声明(见上方 test 环境注释,EXP-0002)。
+    - name: containers
+      command: docker ps -a
+    - name: web-container-state
+      command: docker inspect --format '{{.State.Status}} restarts={{.RestartCount}}' my-web-container
+    - name: gpu
+      command: nvidia-smi
+
+secrets: []                  # 内网无鉴权时留空;服务带 token 时声明 operator
+                             # 侧环境变量名(不是服务侧),redaction 才能武装

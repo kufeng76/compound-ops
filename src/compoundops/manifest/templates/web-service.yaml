@@ -1,0 +1,57 @@
+# Classic web service: API process + background worker + nginx frontend.
+# Replace hosts/ports with the real deployment topology.
+# Schema: docs/architecture.md (section 5). Validate with: compoundops validate
+
+project:
+  name: my-project
+  description: API + worker + nginx frontend
+
+environments:
+  dev:
+    type: local
+  test:
+    type: ssh
+    host: test-host
+    user: deploy
+    workdir: /srv/my-project
+  prod:
+    type: ssh
+    host: prod-host
+    user: deploy
+    protected: true
+
+services:
+  api:
+    type: process
+    health:
+      type: http
+      url: http://localhost:8000/health
+    logs:
+      paths: [logs/api.log]
+  worker:
+    type: process
+    health:
+      type: process
+      pattern: my_worker
+    logs:
+      paths: [logs/worker.log]
+  frontend:
+    type: nginx
+    health:
+      type: http
+      url: http://localhost/
+
+dependencies:
+  - name: mysql
+    check: mysqladmin ping
+  - name: redis
+    check: redis-cli ping
+
+test:
+  command: ./scripts/test.sh
+  timeout: 600
+deploy:
+  command: ./scripts/deploy.sh
+  timeout: 900
+rollback:
+  command: ./scripts/rollback.sh

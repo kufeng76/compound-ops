@@ -1,0 +1,48 @@
+# Image-search example project (simulated stack)
+#
+# This is the CompoundOps V0.1 demo target: a faithful SHAPE of a real
+# image-search system, simulated with state files so demos run safely on any
+# machine. Nothing here is hardcoded in compoundops core — the manifest below
+# is the entire contract.
+
+project:
+  name: image-search
+  description: >
+    Simulated image-search stack: api (process), vector-search (Ascend/CANN
+    dependent), nginx frontend; mysql/redis/kafka middleware.
+
+environments:
+  dev: {type: local}
+  test: {type: local}
+  prod: {type: local, protected: true}
+
+services:
+  api:
+    type: process
+    health: {type: command, command: ./scripts/health-api.sh}
+    logs: {paths: [logs/api.log]}
+  vector-search:
+    type: process
+    health: {type: command, command: ./scripts/health-vector.sh}
+    logs: {paths: [logs/vector-search.log]}
+  frontend:
+    type: nginx
+    health: {type: command, command: ./scripts/health-frontend.sh}
+    logs: {paths: [logs/frontend.log]}
+
+dependencies:
+  - {name: mysql, check: ./scripts/dep-mysql.sh}
+  - {name: redis, check: ./scripts/dep-redis.sh}
+  - {name: kafka, check: ./scripts/dep-kafka.sh}
+
+test:
+  command: ./scripts/test.sh
+  timeout: 60
+deploy:
+  command: ./scripts/deploy.sh
+  timeout: 120
+rollback:
+  command: ./scripts/rollback.sh
+
+read_only_commands: []
+secrets: []

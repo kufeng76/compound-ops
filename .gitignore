@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# Tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# CompoundOps transient state (run records are evidence, but not source)
+**/.ops/runs/
+
+# Simulated image-search example: runtime state, logs, demo-generated knowledge
+examples/image-search/state/
+examples/image-search/logs/
+examples/image-search/.ops/knowledge/
+
+# OS
+.DS_Store
+
+# Virtual envs used by examples
+examples/*/.venv/
+
+# local editor workspace files
+*.code-workspace
+
+# maintainer-only private-marker list for tests/test_oss_hygiene.py
+.hygiene-denylist.txt
