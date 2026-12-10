@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Record Demo C and re-time it into a readable asciicast (version 2).
+
+The demo itself finishes in about two seconds, far too fast to follow. This
+tool runs it under a pseudo-terminal, cuts the output at the demo's step
+banners and writes a paced cast: one highlighted caption per scene, a short
+pause after every line, a longer one after each command.
+
+    python3 demos/media/record_demo.py --out demo-c.cast --rows 17
+    python3 demos/media/record_demo.py --out demo-c-video.cast --profile video
+
+The text in the cast is the demo's real output. The only edit is the project
+path, which is shortened to ~/image-search so that no directory of the
+recording machine appears.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+EXAMPLE = Path(__file__).resolve().parents[2]
+REPO_ROOT = EXAMPLE.parents[1]
+COLS, ROWS = 80, 21
+CLEAR = "\x1b[2J\x1b[3J\x1b[H"  # screen and scrollback, cursor home
+CAPTION = "\x1b[1m\x1b[7m"      # bold, reverse video
+RESET = "\x1b[0m"
+STEP_RE = re.compile(r"^=== (\d+)\. (.*) ===$", re.M)
+COMMAND_PREFIX = "$ compoundops"
+KEY_LINE = "blocked by failing high-severity preflight check"
+
+
+@dataclass(frozen=True)
+class Scene:
+    """Demo steps that are shown under one caption."""
+
+    steps: tuple[int, ...]
+    caption: str
+
+
+SCENES = (
+    Scene((1,), "1/6  A node is missing a runtime. Deploy anyway — it fails part-way"),
+    Scene((2,), "2/6  Diagnose from evidence: the log tail names the missing runtime"),
+    Scene((3,), "3/6  Fix the environment, redeploy, verify — READY"),
+    Scene((4,), "4/6  learn captures a candidate experience; a human reviews and verifies it"),
+    Scene((5, 6), "5/6  Same fault again — the next deploy is BLOCKED before anything runs"),
+    Scene((7,), "6/6  Fix again and deploy: the incident became a check"),
+)
+
+# Seconds between output events. `gif` is tuned for the README, `video` for
+# the 60-90 second clip that goes with the launch posts.
+PROFILES = {
+    "gif": dict(caption_hold=1.6, line_pause=0.12, command_pause=0.7,
+                tail_hold=0.9, key_hold=3.5, max_total=55.0),
+    "video": dict(caption_hold=3.0, line_pause=0.6, command_pause=1.5,
+                  tail_hold=1.5, key_hold=6.0, max_total=85.0),
+}
+
+
+def split_scenes(text: str, scenes: tuple[Scene, ...] = SCENES) -> list[tuple[str, str]]:
+    """Cut Demo C output at its step banners into [(caption, body)].
+
+    Banners (`=== N. title ===`) and the blank lines around them are removed.
+    Step 0 (resetting the simulated machine) and anything before it open the
+    first scene; the closing lines after the last banner stay with the scene
+    that owns that step. Raises ValueError when the demo's steps no longer
+    match `scenes`, so a changed demo is never recorded with output silently
+    dropped.
+    """
+    banners = list(STEP_RE.finditer(text))
+    if not banners:
+        raise ValueError("no step banner (=== N. title ===) in the demo output")
+    bodies: dict[int, str] = {}
+    for index, banner in enumerate(banners):
+        end = banners[index + 1].start() if index + 1 < len(banners) else len(text)
+        body = text[banner.end():end].strip("\n")
+        bodies[int(banner.group(1))] = body + "\n" if body else ""
+    opening = (text[: banners[0].start()] + bodies.pop(0, "")).strip("\n")
+    covered = {step for scene in scenes for step in scene.steps}
+    if set(bodies) != covered:
+        raise ValueError(
+            f"demo steps changed (uncovered {sorted(set(bodies) - covered)}, "
+            f"missing {sorted(covered - set(bodies))}); update SCENES")
+    result = []
+    for number, scene in enumerate(scenes):
+        body = "\n".join(bodies[step] for step in scene.steps)   # a blank line between steps
+        result.append((scene.caption, opening + "\n" + body if opening and number == 0
+                       else body))
+    return result
+
+
+def pace(chunks: list[tuple[float, str]], scenes: tuple[Scene, ...] = SCENES,
+         profile: str = "gif", cols: int = COLS) -> tuple[list[tuple[float, str]], float]:
+    """Turn captured output into [(seconds, text)] events and their total time."""
+    timing = PROFILES[profile]
+    text = "".join(data for _, data in chunks).replace("\r\n", "\n")
+    events: list[tuple[float, str]] = []
+    now = 0.0
+
+    def emit(piece: str, pause: float) -> None:
+        nonlocal now
+        events.append((round(now, 3), piece))
+        now += pause
+
+    for caption, body in split_scenes(text, scenes):
+        emit(CLEAR, 0.01)
+        emit(f"{CAPTION} {caption.ljust(cols - 3)} {RESET}\n", timing["caption_hold"])
+        for line in body.splitlines(keepends=True):
+            if line.startswith(COMMAND_PREFIX):
+                pause = timing["command_pause"]
+            elif KEY_LINE in line:
+                line = f"\x1b[1m{line.rstrip()}\x1b[0m\n"   # bold: the line the demo is about
+                pause = timing["key_hold"]
+            else:
+                pause = timing["line_pause"] if line.strip() else timing["line_pause"] / 2
+            emit(line, pause)
+        now += timing["tail_hold"]
+    total = now
+    if total > timing["max_total"]:
+        events = [(round(at * timing["max_total"] / total, 3), piece)
+                  for at, piece in events]
+        total = timing["max_total"]
+    return events, round(total, 3)
+
+
+def scrub(text: str, replacements: dict[str, str], forbidden: list[str]) -> str:
+    """Apply `replacements`, then refuse any `forbidden` string that is left."""
+    for old, new in replacements.items():
+        text = text.replace(old, new)
+    leaked = sorted({word for word in forbidden if word and word in text})
+    if leaked:
+        raise ValueError(f"local identifiers would leak into the demo: {leaked}")
+    return text
