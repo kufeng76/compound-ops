@@ -86,8 +86,9 @@ $COMPOUNDOPS skill-check
 ```
 
 如果你是通过 Claude Code 插件安装的，skill 由 Claude Code 自身管理更新、无需跑
-`skill-install`；`skill-check` 只检查 `skill-install` 安装的副本（仅装插件时
-看到 `overall: not_installed` 属正常现象）。
+`skill-install`，升到新版本用 `claude plugin update compound-ops@compound-ops`。
+`skill-check` 同样会检查这份副本（标注 `[claude code plugin]`），发现漂移时给出
+修复用的 `claude plugin` 命令——这时再跑 `skill-install` 只会多装出重复的一份。
 
 ## 2. 体检示例项目（~5 分钟）
 

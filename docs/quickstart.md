@@ -91,8 +91,11 @@ $COMPOUNDOPS skill-check
 ```
 
 If you installed the skill as a Claude Code plugin, Claude Code manages its
-updates instead of `skill-install`; `skill-check` only inspects `skill-install`
-copies (so `overall: not_installed` is expected for a plugin-only setup).
+updates instead of `skill-install`: bring it to the new version with
+`claude plugin update compound-ops@compound-ops`. `skill-check` inspects that
+copy as well (marked `[claude code plugin]`) and, when it drifts, prints the
+`claude plugin` command that fixes it — `skill-install` would only add a
+duplicate copy.
 
 ## 2. Health-check the example project (~5 min)
 

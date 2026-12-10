@@ -16,8 +16,10 @@ the user before doing anything else.
 
 Run `compoundops skill-check --json` next. If overall is not "ok", tell the
 user which installed copies drifted and the remedy shown (if the skill side
-is newer, the user upgrades the CLI first — their pip command — then re-runs
-skill-install). Run skill-install only after the user agrees.
+is newer, the user upgrades the CLI first — their pip command — then applies
+the remedy). Run skill-install only after the user agrees, and never for a
+copy Claude Code installed as a plugin: its remedy is a `claude plugin`
+command.
 
 ## Routing: user intent → command
 

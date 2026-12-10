@@ -974,16 +974,18 @@ def do_approve(args: argparse.Namespace, project_dir: Path) -> int:
 def do_skill_check(args: argparse.Namespace, project_dir: Path) -> int:
     from compoundops.skillcheck import (
         check_location, discover_locations, overall_remedy, package_files,
-        render_report, remedy_for,
+        read_plugin_version, render_report, remedy_for,
     )
 
     pkg = package_files()
     locations = []
     for kind, path in discover_locations(project_dir):
         entry = {"path": str(path), "kind": kind}
-        entry.update(check_location(path, pkg))
+        entry.update(check_location(
+            path, pkg,
+            version=read_plugin_version(path) if kind == "plugin" else None))
         if entry["status"] != "match":
-            entry["remedy"] = remedy_for(path, kind)  # kind-aware overwrite
+            entry["remedy"] = remedy_for(path, kind, entry["status"])  # kind-aware overwrite
         locations.append(entry)
     if locations:
         overall = ("ok" if all(loc["status"] == "match" for loc in locations)

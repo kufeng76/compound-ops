@@ -1,6 +1,6 @@
 # CompoundOps 使用与操作手册
 
-> **版本声明**：本手册对应 CompoundOps **v0.20.0**。本手册命令与行为以仓库源码为准，用 `compoundops --version` 核对本地版本。
+> **版本声明**：本手册对应 CompoundOps **v0.20.1**。本手册命令与行为以仓库源码为准，用 `compoundops --version` 核对本地版本。
 
 **贡献者约定**
 
@@ -22,7 +22,7 @@
 
 ### 手册用法
 
-本手册对应 CompoundOps **v0.20.0**。命令与行为以仓库源码为准；拿不准时用 `$COMPOUNDOPS --version` 核对本地版本。
+本手册对应 CompoundOps **v0.20.1**。命令与行为以仓库源码为准；拿不准时用 `$COMPOUNDOPS --version` 核对本地版本。
 
 手册中的 `$COMPOUNDOPS` 是调用占位符：已把 `compoundops` 装上 PATH 的读者可直接把它替换为 `compoundops`。除非另有说明，示例命令都假设当前目录（cwd）在目标项目的根目录——本手册统一使用仓库自带的示例项目 `examples/image-search`。
 
@@ -67,7 +67,7 @@
 
 本手册不复制安装命令——`pip install` / `git clone` / `skill-install` 这类命令本就不可进文档示例会话。安装（CLI 的 git tag 直装与 wheel 备用两种方式）与三端 skill 安装（用户级 `--host all` 一次装全、`--project` 随项目仓库分发）的权威步骤见 [quickstart-zh.md](quickstart-zh.md) §1。
 
-装好后用 `$COMPOUNDOPS --version` 核对版本——本手册对应 **v0.20.0**（封面版本声明）；该命令的运行示例是第 3 章开头的示例块（第 1 章总览亦提及），此处不重复。从仓库源码（未 pip 安装）运行时，让 `$COMPOUNDOPS` 指向仓库解释器，方法见 quickstart §1 的"验证安装"。
+装好后用 `$COMPOUNDOPS --version` 核对版本——本手册对应 **v0.20.1**（封面版本声明）；该命令的运行示例是第 3 章开头的示例块（第 1 章总览亦提及），此处不重复。从仓库源码（未 pip 安装）运行时，让 `$COMPOUNDOPS` 指向仓库解释器，方法见 quickstart §1 的"验证安装"。
 
 升级一句带过：发新版只打新 tag、不改写旧 tag，升级即**换新 tag 重装**——先更 CLI、再重装 skill、最后 `skill-check` 验证两端一致；命令与顺序见 quickstart 的"升级到新版本"一节，`skill-check` 的行为见第 7 章。怀疑文档行为与本机不符时，第一步永远是 `$COMPOUNDOPS --version` 自查（第 8 章 FAQ 第 7 条）。
 
@@ -1170,12 +1170,12 @@ then try: 使用 $compound-ops 检查当前项目开发环境
 
 ### `compoundops skill-check`
 
-**何时用**：升级后（或任何时候）巡检磁盘上已安装的 skill 副本与当前 CLI 包内文件是否漂移——`skill-install` 是写侧，本命令是读侧。检查位置：用户级三个宿主目录（`~/.claude/skills`、`~/.agents/skills`、`~/.cursor/skills`）加项目级（`--project-dir` 下的 `.claude/skills` 与 `.agents/skills`）；同一目录经两条途径可达只列一次。判定：与包内文件**逐文件字节比对**决定是否漂移，副本的 `VERSION` 标记只决定方向。**恒退出码 `0`**——巡检是建议性的，漂移只提醒不报错（quickstart 的升级流程因此能拿它当最后一步验证）。
+**何时用**：升级后（或任何时候）巡检磁盘上已安装的 skill 副本与当前 CLI 包内文件是否漂移——`skill-install` 是写侧，本命令是读侧。检查位置有三类：用户级三个宿主目录（`~/.claude/skills`、`~/.agents/skills`、`~/.cursor/skills`）；项目级（`--project-dir` 下的 `.claude/skills` 与 `.agents/skills`）；以及 Claude Code 插件方式安装的副本——只认 Claude Code 插件根目录（`$CLAUDE_CODE_PLUGIN_CACHE_DIR`，未设则为 Claude 配置目录 `$CLAUDE_CONFIG_DIR/plugins`，再未设则 `~/.claude/plugins`）下 `installed_plugins.json` 里记录的安装，也就是 Claude Code 实际加载的那一份；marketplace 检出目录和插件升级后残留的旧版本目录不在其列。同一目录经多条途径可达只列一次。判定：与包内文件**逐文件字节比对**决定是否漂移，副本的 `VERSION` 标记只决定方向；插件副本没有 `VERSION`，方向由插件清单（`.claude-plugin/plugin.json`）的 `version` 决定，取不到版本时只报"方向未知"。**恒退出码 `0`**——巡检是建议性的，漂移只提醒不报错（quickstart 的升级流程因此能拿它当最后一步验证）。
 
 | 参数 | 说明 |
 |---|---|
 | `--project-dir` | 目标项目根目录（默认当前目录；决定项目级检查位置） |
-| `--json` | 输出机器可读 JSON（`cli_version`、逐位置 `locations`、`overall`） |
+| `--json` | 输出机器可读 JSON（`cli_version`、逐位置 `locations`——每条带 `kind`（`user` / `project` / `plugin`）、`overall`） |
 
 ```bash
 $COMPOUNDOPS skill-check
@@ -1195,10 +1195,11 @@ overall: not installed
 skill check (cli v0.7.0):
   /home/you/.claude/skills/compound-ops   match (v0.7.0)
   /home/you/.agents/skills/compound-ops   cli newer (v0.7.0 > v0.5.0, 2 differing) — remedy: compoundops skill-install --host all
+  /home/you/.claude/plugins/cache/compound-ops/compound-ops/0.5.0/skills/compound-ops   [claude code plugin]   cli newer (v0.7.0 > v0.5.0, 2 differing) — remedy: claude plugin update compound-ops@compound-ops
 overall: needs attention
 ```
 
-**输出怎么读**：每行一个副本，五种状态——`match`（与包内一致）；`cli newer`（CLI 更新，重装即可，remedy 已印在行尾）；`skill newer`（副本更新，先升级 CLI 再重装）；`modified locally`（同版本但文件被本地改过）；`differs, direction unknown`（无版本标记或标记不可解析，先把 CLI 升到匹配的 tag）。差异计数按 missing / differing / extra 三类给出。`overall` 聚合：全部 `match` 才是 `ok`，否则 `needs attention`，一处副本都没有则 `not installed`。
+**输出怎么读**：每行一个副本，五种状态——`match`（与包内一致）；`cli newer`（CLI 更新，重装即可，remedy 已印在行尾）；`skill newer`（副本更新，先升级 CLI 再重装）；`modified locally`（同版本但文件被本地改过）；`differs, direction unknown`（无版本标记或标记不可解析，先把 CLI 升到匹配的 tag）。差异计数按 missing / differing / extra 三类给出。`overall` 聚合：全部 `match` 才是 `ok`，否则 `needs attention`，一处副本都没有则 `not installed`。Claude Code 插件安装的副本行内带 `[claude code plugin]` 标记，remedy 是 `claude plugin` 命令而非 `skill-install`：CLI 较新时为 `claude plugin update compound-ops@compound-ops`（`update` 没有会话内的 `/plugin` 形式）；同版本但文件不同则为先卸载再安装（`update` 在最新版本上不会重装）；插件较新时同样先升级 CLI。对插件副本跑 `skill-install` 修不好它，只会多装出重复的一份。
 
 ### `compoundops feedback`
 

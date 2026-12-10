@@ -8,6 +8,8 @@ under compoundops/skill/ — that directory ships as skill data.
 
 from __future__ import annotations
 
+import json
+import os
 from contextlib import ExitStack
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -44,6 +46,21 @@ def read_marker(path: Path) -> str | None:
     return first.strip() or None
 
 
+def read_plugin_version(skill_dir: Path) -> str | None:
+    """`version` of the Claude Code plugin that ships this copy: a plugin
+    copy sits at <plugin root>/skills/compound-ops with no VERSION marker,
+    and the plugin manifest one level up declares the version. None when
+    there is no readable manifest or no usable version."""
+    try:
+        manifest = json.loads(
+            (skill_dir.parents[1] / ".claude-plugin" / "plugin.json")
+            .read_text(encoding="utf-8"))
+    except (OSError, ValueError, IndexError):
+        return None
+    version = manifest.get("version") if isinstance(manifest, dict) else None
+    return version.strip() or None if isinstance(version, str) else None
+
+
 def compare_versions(a: str, b: str) -> int | None:
     """Dot-separated integer compare; -1/0/1; None if either unparseable.
     Missing segments count as 0 ("0.6" == "0.6.0")."""
@@ -63,10 +80,20 @@ def compare_versions(a: str, b: str) -> int | None:
 
 IGNORE_AT_CHECK = {"__init__.py", "__pycache__", "VERSION"}
 
+# A plugin copy is Claude Code's to manage: skill-install would only add a
+# duplicate next to it. `update` changes nothing while the version is the
+# latest one, so a copy that drifted at its own version needs a reinstall.
+# Shell forms on purpose: `plugin update` has no in-session /plugin form.
+PLUGIN_REMEDY = "claude plugin update compound-ops@compound-ops"
+PLUGIN_REINSTALL = ("claude plugin uninstall compound-ops@compound-ops"
+                    " && claude plugin install compound-ops@compound-ops")
 
-def remedy_for(path: Path | str, kind: str) -> str:
+
+def remedy_for(path: Path | str, kind: str, status: str | None = None) -> str:
     """Install/refresh command for one installed copy (also
     surfaced in --json so agents get the fix, not just humans)."""
+    if kind == "plugin":
+        return PLUGIN_REINSTALL if status == "modified" else PLUGIN_REMEDY
     parts = Path(path).parts
     if kind == "project":
         return "compoundops skill-install --project"
@@ -96,13 +123,16 @@ def _installed_files(path: Path) -> dict[str, str] | None:
     return out
 
 
-def check_location(path: Path, pkg: dict[str, str] | None = None) -> dict:
+def check_location(path: Path, pkg: dict[str, str] | None = None,
+                   version: str | None = None) -> dict:
     """Spec §4.1 decision table for one installed copy. Every non-match
-    verdict carries a `remedy`; a match carries none (null)."""
+    verdict carries a `remedy`; a match carries none (null). `version`
+    stands in for the VERSION marker of a copy that keeps its version
+    elsewhere (read_plugin_version)."""
     # Read the copy before package_files(): a copy that cannot be walked must
     # verdict drift_unknown even when the caller did not pass pkg (the test
     # for this monkeypatches Path.rglob, which package_files() also uses).
-    marker = read_marker(path)
+    marker = read_marker(path) or version
     installed = _installed_files(path)
     if installed is None:
         return {"status": "drift_unknown", "skill_version": marker,
@@ -132,9 +162,57 @@ def check_location(path: Path, pkg: dict[str, str] | None = None) -> dict:
     return {"status": "modified", **base, "remedy": remedy_for(path, "user")}
 
 
+def claude_plugins_dir() -> Path:
+    """Claude Code's plugins root: $CLAUDE_CODE_PLUGIN_CACHE_DIR when set,
+    else `plugins/` under its config dir ($CLAUDE_CONFIG_DIR, else ~/.claude)."""
+    override = os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR")
+    if override:
+        return Path(override)
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(config) if config else Path.home() / ".claude") / "plugins"
+
+
+def _registry_installs(registry: object) -> list[dict]:
+    """Install records that belong to a plugin named like the skill, in
+    either shape Claude Code has written them: a list since it can record
+    one plugin at several scopes, a single object before that."""
+    if not isinstance(registry, dict) or not isinstance(registry.get("plugins"), dict):
+        return []
+    found: list[dict] = []
+    for plugin_id, installs in registry["plugins"].items():   # "<plugin>@<marketplace>"
+        if not isinstance(plugin_id, str) or plugin_id.partition("@")[0] != "compound-ops":
+            continue
+        for install in (installs if isinstance(installs, list) else [installs]):
+            if isinstance(install, dict):
+                found.append(install)
+    return found
+
+
+def plugin_skill_dirs() -> list[Path]:
+    """Skill dirs of the compound-ops plugin as Claude Code installed it.
+    `/plugin install` records the install in installed_plugins.json — the
+    file Claude Code loads from — and the copy sits at
+    `<installPath>/skills/compound-ops`. Neither the marketplace checkout
+    nor the older version directories an update leaves under cache/ are in
+    that record, so they are not copies. A missing or unusable record file
+    means there is no plugin copy."""
+    try:
+        registry = json.loads(
+            (claude_plugins_dir() / "installed_plugins.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    dirs: list[Path] = []
+    for install in _registry_installs(registry):
+        root = install.get("installPath")
+        if isinstance(root, str) and root:
+            dirs.append(Path(root) / "skills" / "compound-ops")
+    return dirs
+
+
 def discover_locations(project_dir: Path) -> list[tuple[str, Path]]:
-    """(kind, path) for every existing installed copy — user-level hosts plus
-    the project's .claude/.agents skill dirs. A copy reachable both ways
+    """(kind, path) for every existing installed copy — user-level hosts,
+    the project's .claude/.agents skill dirs, and the copy Claude Code
+    installed as the compound-ops plugin. A copy reachable both ways
     (project dir == HOME) is listed once."""
     home = Path.home()
     found: list[tuple[str, Path]] = []
@@ -151,6 +229,8 @@ def discover_locations(project_dir: Path) -> list[tuple[str, Path]]:
     proj = Path(project_dir)
     for a, b in ((".claude", "skills"), (".agents", "skills")):
         _add("project", proj / a / b / "compound-ops")
+    for skill_dir in plugin_skill_dirs():
+        _add("plugin", skill_dir)
     return found
 
 
@@ -165,27 +245,31 @@ def _diff_summary(loc: dict) -> str:
 def render_report(data: dict) -> str:
     lines = [f"skill check (cli v{data['cli_version']}):"]
     for loc in data["locations"]:
-        remedy = loc.get("remedy") or remedy_for(loc["path"], loc["kind"])
+        remedy = (loc.get("remedy")
+                  or remedy_for(loc["path"], loc["kind"], loc["status"]))
         ver = f" (v{loc['skill_version']})" if loc["skill_version"] else ""
+        # a plugin copy's cache path says nothing about what it is
+        head = (f"  {loc['path']}" + ("   [claude code plugin]"
+                                      if loc["kind"] == "plugin" else ""))
         if loc["status"] == "match":
-            lines.append(f"  {loc['path']}   match{ver}")
+            lines.append(f"{head}   match{ver}")
         elif loc["status"] == "cli_newer":
             lines.append(
-                f"  {loc['path']}   cli newer (v{data['cli_version']} > "
+                f"{head}   cli newer (v{data['cli_version']} > "
                 f"v{loc['skill_version']}, {_diff_summary(loc)}) — "
                 f"remedy: {remedy}")
         elif loc["status"] == "skill_newer":
             lines.append(
-                f"  {loc['path']}   skill newer (v{loc['skill_version']} > "
+                f"{head}   skill newer (v{loc['skill_version']} > "
                 f"v{data['cli_version']}, {_diff_summary(loc)}) — "
                 f"upgrade CLI first, then: {remedy}")
         elif loc["status"] == "modified":
             lines.append(
-                f"  {loc['path']}   modified locally (same version, "
+                f"{head}   modified locally (same version, "
                 f"{_diff_summary(loc)}) — remedy: {remedy}")
         else:
             lines.append(
-                f"  {loc['path']}   differs, direction unknown "
+                f"{head}   differs, direction unknown "
                 f"({loc['skill_version'] or 'no version marker'}, "
                 f"{_diff_summary(loc)}) — upgrade CLI to the matching tag, "
                 f"then: {remedy}")
