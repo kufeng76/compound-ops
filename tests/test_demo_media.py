@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -138,8 +139,19 @@ def test_record_demo_c_shows_the_block_scene_without_local_paths(rec, tmp_path):
     assert "blocked by failing high-severity preflight check" in text
     assert "EXP-0001 verified" in text
     assert "~/image-search/.ops/runs/" in text and "=== " not in text
-    assert str(tmp_path) not in text
+    home_and_temp = Path(tempfile.gettempdir()) / "compoundops-demo-x"
+    for forbidden in rec.local_identifiers(home_and_temp):
+        assert forbidden not in text, "a path of the recording machine reached the cast"
     assert "\\$ compoundops" not in text, "the demo echoes commands as '\\$ compoundops'"
     assert text.count("$ compoundops ") == 8
     assert info["scenes"] == len(rec.SCENES)
     assert 0 < info["duration"] <= rec.PROFILES["gif"]["max_total"]
+
+
+def test_record_refuses_to_write_a_cast_with_a_local_path(rec, tmp_path, monkeypatch):
+    monkeypatch.setattr(rec, "capture",
+                        lambda *args, **kwargs: [(0.0, f"run record: {Path.home()}/x\n")])
+    cast = tmp_path / "leak.cast"
+    with pytest.raises(ValueError, match="would leak"):
+        rec.record(cast)
+    assert not cast.exists()
