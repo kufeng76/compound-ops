@@ -1,6 +1,8 @@
 """Guards for demos/media/record_demo.py: the Demo C cast stays readable, and
 nothing from the recording machine can reach the published GIF."""
 import importlib.util
+import json
+import os
 import sys
 from pathlib import Path
 
@@ -104,3 +106,40 @@ def test_scrub_shortens_the_project_path(rec):
 def test_scrub_refuses_to_pass_on_local_identifiers(rec):
     with pytest.raises(ValueError, match="would leak"):
         rec.scrub("run record: /Users/someone/x\n", {}, ["/Users/someone"])
+
+
+def test_write_cast_writes_a_v2_header_and_timed_output_events(rec, tmp_path):
+    cast = tmp_path / "x.cast"
+    rec.write_cast(cast, [(0.0, "a\n"), (0.5, "\x1b[1mhi\x1b[0m")], cols=80, rows=24)
+    header, first, second = (json.loads(line)
+                             for line in cast.read_text(encoding="utf-8").splitlines())
+    assert (header["version"], header["width"], header["height"]) == (2, 80, 24)
+    assert first == [0.0, "o", "a\n"]
+    assert second == [0.5, "o", "\x1b[1mhi\x1b[0m"]
+
+
+@pytest.mark.skipif(not hasattr(os, "openpty"), reason="needs a pseudo-terminal")
+def test_capture_records_a_command_under_a_pty(rec, tmp_path):
+    chunks = rec.capture(["sh", "-c", "printf 'hello\\nworld\\n'"], tmp_path,
+                         {"PATH": os.environ["PATH"]}, timeout=30)
+    text = "".join(data for _, data in chunks)
+    assert text.replace("\r\n", "\n") == "hello\nworld\n"
+    assert all(at >= 0 for at, _ in chunks)
+
+
+def test_record_demo_c_shows_the_block_scene_without_local_paths(rec, tmp_path):
+    cast = tmp_path / "demo-c.cast"
+    info = rec.record(cast)
+    lines = cast.read_text(encoding="utf-8").splitlines()
+    header = json.loads(lines[0])
+    assert (header["width"], header["height"]) == (rec.COLS, rec.ROWS)
+    text = "".join(json.loads(line)[2] for line in lines[1:])
+    assert "health image-search/test: READY" in text
+    assert "blocked by failing high-severity preflight check" in text
+    assert "EXP-0001 verified" in text
+    assert "~/image-search/.ops/runs/" in text and "=== " not in text
+    assert str(tmp_path) not in text
+    assert "\\$ compoundops" not in text, "the demo echoes commands as '\\$ compoundops'"
+    assert text.count("$ compoundops ") == 8
+    assert info["scenes"] == len(rec.SCENES)
+    assert 0 < info["duration"] <= rec.PROFILES["gif"]["max_total"]

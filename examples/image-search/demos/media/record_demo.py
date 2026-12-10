@@ -15,7 +15,15 @@ recording machine appears.
 """
 from __future__ import annotations
 
+import argparse
+import json
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -131,3 +139,106 @@ def scrub(text: str, replacements: dict[str, str], forbidden: list[str]) -> str:
     if leaked:
         raise ValueError(f"local identifiers would leak into the demo: {leaked}")
     return text
+
+
+def local_identifiers(scratch: Path) -> list[str]:
+    """Path fragments of the recording machine that must not reach the cast."""
+    tempdir = Path(tempfile.gettempdir())
+    return [str(scratch), str(scratch.parent), str(tempdir),
+            str(tempdir.resolve()), str(Path.home())]
+
+
+def capture(argv: list[str], cwd: Path, env: dict[str, str], cols: int = COLS,
+            rows: int = ROWS, timeout: float = 120.0) -> list[tuple[float, str]]:
+    """Run argv under a pseudo-terminal of cols x rows; return [(seconds, text)]."""
+    import fcntl      # POSIX only: imported here so the pure half imports anywhere
+    import pty
+    import select
+    import struct
+    import termios
+
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    chunks: list[tuple[float, str]] = []
+    started = time.monotonic()
+    proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave,
+                            stderr=slave, start_new_session=True)
+    os.close(slave)
+    try:
+        while True:
+            if time.monotonic() - started > timeout:
+                raise TimeoutError(f"{' '.join(argv)} did not finish in {timeout}s")
+            ready, _, _ = select.select([master], [], [], 0.1)
+            if not ready:
+                if proc.poll() is not None:
+                    break           # the demo exited and nothing more arrived
+                continue
+            try:
+                data = os.read(master, 65536)
+            except OSError:        # EIO: the child closed its side
+                proc.wait(timeout=timeout)
+                break
+            if not data:
+                proc.wait(timeout=timeout)
+                break
+            chunks.append((time.monotonic() - started,
+                           data.decode("utf-8", "replace")))
+    finally:
+        os.close(master)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    if proc.returncode != 0:
+        raise RuntimeError(f"{' '.join(argv)} exited with status {proc.returncode}")
+    return chunks
+
+
+def write_cast(path: Path, events: list[tuple[float, str]], cols: int, rows: int) -> None:
+    """Write an asciicast v2 file: one JSON header line, then [time, "o", text]."""
+    header = {"version": 2, "width": cols, "height": rows,
+              "timestamp": int(time.time()),
+              "env": {"SHELL": "/bin/sh", "TERM": "xterm-256color"}}
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(header) + "\n")
+        for at, piece in events:
+            handle.write(json.dumps([at, "o", piece], ensure_ascii=False) + "\n")
+
+
+def record(out: Path, profile: str = "gif", cols: int = COLS,
+           rows: int = ROWS) -> dict:
+    """Record Demo C from a scratch copy of the example; write a paced cast."""
+    scratch = Path(tempfile.mkdtemp(prefix="compoundops-demo-")).resolve()
+    project = scratch / "image-search"
+    env = {key: value for key, value in os.environ.items()
+           if key != "COMPOUNDOPS" and not key.startswith("COMPOUNDOPS_")}
+    env.update(COMPOUNDOPS=f"{sys.executable} -m compoundops",
+               PYTHONPATH=str(REPO_ROOT / "src"), TERM="xterm-256color",
+               COLUMNS=str(cols), LINES=str(rows))
+    try:
+        shutil.copytree(EXAMPLE, project)
+        chunks = capture(["sh", "demos/run-demo-c.sh"], project, env, cols, rows)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    text = "".join(data for _, data in chunks).replace("\r\n", "\n")
+    text = scrub(text, {str(project): "~/image-search"}, local_identifiers(scratch))
+    events, total = pace([(0.0, text)], profile=profile, cols=cols)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    write_cast(out, events, cols, rows)
+    return {"events": len(events), "duration": total, "scenes": len(split_scenes(text))}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, required=True, help="cast file to write")
+    parser.add_argument("--profile", choices=sorted(PROFILES), default="gif")
+    parser.add_argument("--cols", type=int, default=COLS)
+    parser.add_argument("--rows", type=int, default=ROWS)
+    args = parser.parse_args(argv)
+    info = record(args.out, args.profile, args.cols, args.rows)
+    print(f"{args.out}: {info['scenes']} scenes, {info['events']} events, "
+          f"{info['duration']} s ({args.profile} profile)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
