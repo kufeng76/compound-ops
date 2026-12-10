@@ -1,4 +1,4 @@
-# image-search — CompoundOps V0.1 demo project
+# image-search — the CompoundOps demo project
 
 A **simulated** image-search system with the same shape as the real one
 (api / vector-search on Ascend / nginx frontend / mysql-redis-kafka), so the
@@ -55,3 +55,24 @@ services:
 plus the project's **existing** test/deploy/rollback scripts and real health
 commands (`mysqladmin ping`, `redis-cli ping`, HTTP endpoints). CompoundOps
 prefers existing project automation over inventing new automation.
+
+## Regenerating the demo GIF
+
+The animated image at the top of the repository README is this demo, recorded
+and re-timed by `demos/media/record_demo.py`. Nothing is acted: the text is
+the demo's real output, with the project path shortened to `~/image-search`.
+
+When the demo changes, record it again and render with
+[agg](https://docs.asciinema.org/manual/agg/) and ffmpeg:
+
+```bash
+python3 demos/media/record_demo.py --out /tmp/demo-c.cast --rows 17
+python3 demos/media/record_demo.py --out /tmp/demo-c-video.cast --profile video
+sh demos/media/render.sh /tmp/demo-c.cast /tmp/demo-c-video.cast /tmp/demo-media
+```
+
+Then copy the GIF from the output directory over the one the README shows
+(it lives under docs/assets in the repository) and keep it below 4.5 MB: the
+Claude plugin directory stops validating files of 5 MiB or more, and the
+repository root is the plugin folder. The MP4 is for posts, not for the
+repository.
