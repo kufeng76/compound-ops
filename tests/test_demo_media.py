@@ -115,7 +115,7 @@ def test_write_cast_writes_a_v2_header_and_timed_output_events(rec, tmp_path):
     header, first, second = (json.loads(line)
                              for line in cast.read_text(encoding="utf-8").splitlines())
     assert (header["version"], header["width"], header["height"]) == (2, 80, 24)
-    assert first == [0.0, "o", "a\n"]
+    assert first == [0.0, "o", "a\r\n"]
     assert second == [0.5, "o", "\x1b[1mhi\x1b[0m"]
 
 
@@ -142,6 +142,7 @@ def test_record_demo_c_shows_the_block_scene_without_local_paths(rec, tmp_path):
     home_and_temp = Path(tempfile.gettempdir()) / "compoundops-demo-x"
     for forbidden in rec.local_identifiers(home_and_temp):
         assert forbidden not in text, "a path of the recording machine reached the cast"
+    assert "\n" not in text.replace("\r\n", ""), "a bare newline in the cast"
     assert "\\$ compoundops" not in text, "the demo echoes commands as '\\$ compoundops'"
     assert text.count("$ compoundops ") == 8
     assert info["scenes"] == len(rec.SCENES)

@@ -194,14 +194,19 @@ def capture(argv: list[str], cwd: Path, env: dict[str, str], cols: int = COLS,
 
 
 def write_cast(path: Path, events: list[tuple[float, str]], cols: int, rows: int) -> None:
-    """Write an asciicast v2 file: one JSON header line, then [time, "o", text]."""
+    """Write an asciicast v2 file: one JSON header line, then [time, "o", text].
+
+    Every newline is written as CR LF: on a bare LF a terminal moves down one
+    line but stays in its column, so the next line would start mid-row.
+    """
     header = {"version": 2, "width": cols, "height": rows,
               "timestamp": int(time.time()),
               "env": {"SHELL": "/bin/sh", "TERM": "xterm-256color"}}
     with path.open("w", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(header) + "\n")
         for at, piece in events:
-            handle.write(json.dumps([at, "o", piece], ensure_ascii=False) + "\n")
+            text = piece.replace("\n", "\r\n")
+            handle.write(json.dumps([at, "o", text], ensure_ascii=False) + "\n")
 
 
 def record(out: Path, profile: str = "gif", cols: int = COLS,
