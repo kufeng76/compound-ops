@@ -9,9 +9,9 @@ cd "$(dirname "$0")/.."
 
 step() { printf '\n=== %s ===\n' "$1"; }
 cops() { $COPS "$@"; }
-run() { printf '\$ compoundops %s\n' "$*"; cops "$@"; }
+run() { printf '$ compoundops %s\n' "$*"; cops "$@"; }
 expect_fail() {
-  printf '\$ compoundops %s\n' "$*"
+  printf '$ compoundops %s\n' "$*"
   if cops "$@"; then echo "UNEXPECTED: expected failing signals"; return 1; fi
   echo "(exit $? as expected: failing signals found)"
 }

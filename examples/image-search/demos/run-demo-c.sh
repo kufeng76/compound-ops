@@ -10,14 +10,14 @@ cd "$(dirname "$0")/.."
 
 step() { printf '\n=== %s ===\n' "$1"; }
 cops() { $COPS "$@"; }
-run() { printf '\$ compoundops %s\n' "$*"; cops "$@"; }
+run() { printf '$ compoundops %s\n' "$*"; cops "$@"; }
 expect_fail() {
-  printf '\$ compoundops %s\n' "$*"
+  printf '$ compoundops %s\n' "$*"
   if cops "$@"; then echo "UNEXPECTED: expected failure"; return 1; fi
   echo "(failed as expected)"
 }
 expect_blocked() {
-  printf '\$ compoundops %s\n' "$*"
+  printf '$ compoundops %s\n' "$*"
   rc=0; out=$(cops "$@" 2>&1) || rc=$?
   echo "$out"
   [ "$rc" -eq 2 ] && echo "(blocked as expected — exit 2)" || { echo "UNEXPECTED rc=$rc"; return 1; }

@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 step() { printf '\n=== %s ===\n' "$1"; }
 cops() { $COPS "$@"; }
-run()  { printf '\$ compoundops %s\n' "$*"; cops "$@"; }
+run()  { printf '$ compoundops %s\n' "$*"; cops "$@"; }
 
 step "0. fresh machine + provisioning"
 ./scripts/reset.sh
