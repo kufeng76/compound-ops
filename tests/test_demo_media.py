@@ -80,7 +80,10 @@ def test_pace_holds_longest_on_the_blocked_deploy(rec):
 def test_every_profile_stays_inside_its_time_limit(rec):
     totals = {}
     for profile, timing in rec.PROFILES.items():
-        _, totals[profile] = rec.pace(as_chunks(fake_output()), profile=profile)
+        events, totals[profile] = rec.pace(as_chunks(fake_output()), profile=profile)
+        # No clamp: the longest gap is still the full hold on the blocked deploy.
+        gaps = [later - earlier for (earlier, _), (later, _) in zip(events, events[1:])]
+        assert max(gaps) == pytest.approx(timing["key_hold"])
         assert totals[profile] <= timing["max_total"]
     assert totals["video"] > totals["gif"]
 
