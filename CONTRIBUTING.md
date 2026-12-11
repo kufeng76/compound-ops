@@ -12,7 +12,10 @@ so this guide is short and direct.
   welcome. English is the mainline; the Chinese guides are kept in step.
 - **Add a manifest template** for a deployment shape that is missing
   (`src/compoundops/manifest/templates/`).
-- **Fix a bug** — issues labeled `good first issue` are the best starting point.
+- **Fix a bug** — issues labeled `good first issue` are the best starting
+  point. [ROADMAP.md](ROADMAP.md) lists what is planned and how to vote on it.
+
+By taking part you agree to uphold the [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Development setup
 

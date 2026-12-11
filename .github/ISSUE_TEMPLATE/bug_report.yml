@@ -13,7 +13,6 @@ body:
     attributes:
       label: Version
       description: The output of `compoundops --version`
-      placeholder: compoundops 0.20.0
     validations:
       required: true
   - type: dropdown
