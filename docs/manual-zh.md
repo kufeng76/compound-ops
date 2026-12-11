@@ -283,17 +283,17 @@ rollback plan for image-search/test:
 
 ### `compoundops approve`
 
-**何时用**:保护环境(protected)的 APPLY 审批链第二步(v0.10.0 起)。`--approve` 旗标只是必要条件之一;真正的授权是**人在自己的终端**为本计划摘要(record approval)——agent 的 stdin 没有交互终端,物理上无法替人完成这一步,这正是该门存在的意义。
+**何时用**:保护环境（protected）的 APPLY 审批链第二步（v0.10.0 起）。`--approve` 旗标只是必要条件之一;真正的授权是**人在自己的终端**为本计划摘要（record approval）——agent 的 stdin 没有交互终端,物理上无法替人完成这一步,这正是该门存在的意义。
 
-流程:先跑 plan(如 `compoundops deploy --env prod`,默认 plan 模式)拿到 `approval digest: <16位>`;人在**自己的终端**执行 blocked 提示里给出的完整 approve 命令;按提示输入摘要**尾 4 位**确认;30 分钟内重跑 apply(带 `--mode apply --approve`)即消耗该授权(单次有效)。
+流程:先跑 plan（如 `compoundops deploy --env prod`,默认 plan 模式）拿到 `approval digest: <16位>`;人在**自己的终端**执行 blocked 提示里给出的完整 approve 命令;按提示输入摘要**尾 4 位**确认;30 分钟内重跑 apply（带 `--mode apply --approve`）即消耗该授权（单次有效）。
 
 | 参数 | 说明 |
 |---|
-| `--env` / `--task` / `--digest` | 与计划摘要绑定的三元组(直接复制 blocked 输出给出的整条命令) |
-| `--ttl` | 授权有效分钟数(默认 30,上限 1440) |
-| `--project-dir` | 目标项目根目录(默认当前目录) |
+| `--env` / `--task` / `--digest` | 与计划摘要绑定的三元组（直接复制 blocked 输出给出的整条命令） |
+| `--ttl` | 授权有效分钟数（默认 30,上限 1440） |
+| `--project-dir` | 目标项目根目录（默认当前目录） |
 
-要点:台账 `.ops/approvals/ledger.jsonl` 追加式留存(谁、何时、批了哪个摘要、何时过期、是否已消耗);apply 消费后 run.yaml 里出现结构化 `approvals` 记录;非交互 stdin 调用(如 agent 子进程)一律拒绝、退出码 `2`。环境声明 `two_person_approval: true` 后需要**两个不同账号**各批一次。授权是本地检出级的(`.ops` 随仓库走),与 run.lock 同界。
+要点:台账 `.ops/approvals/ledger.jsonl` 追加式留存（谁、何时、批了哪个摘要、何时过期、是否已消耗）;apply 消费后 run.yaml 里出现结构化 `approvals` 记录;非交互 stdin 调用（如 agent 子进程）一律拒绝、退出码 `2`。环境声明 `two_person_approval: true` 后需要**两个不同账号**各批一次。授权是本地检出级的（`.ops` 随仓库走）,与 run.lock 同界。
 
 ### `compoundops diagnose`
 
@@ -434,7 +434,7 @@ run-20261016-090141-9c4f  deploy   test   successful operator 10-16 09:01      2
 |---|---|
 | `--since` | 统计窗口天数（默认 7） |
 | `--all` | 忽略窗口，统计全部 run |
-| `--root` | 目录：聚合其下各项目目录(各含 `.ops/runs`)做多项目报告——每项目一行(总量/成功率/部署数/经验召回/预检拦截/不可读数)，随后是合并的全局报告；项目名取自各 manifest 的 `project.name`(无则目录名)。`--env` / `--task` 跨项目过滤，`--since` / `--all` 定窗口。给出该目录但下面没有项目时报错退出 `3` |
+| `--root` | 目录：聚合其下各项目目录（各含 `.ops/runs`）做多项目报告——每项目一行（总量/成功率/部署数/经验召回/预检拦截/不可读数），随后是合并的全局报告；项目名取自各 manifest 的 `project.name`（无则目录名）。`--env` / `--task` 跨项目过滤，`--since` / `--all` 定窗口。给出该目录但下面没有项目时报错退出 `3` |
 | `--task` | 只统计某任务 |
 | `--env` | 只统计某环境 |
 | `--project-dir` | 目标项目根目录（默认当前目录）；写在子命令之前 |
@@ -535,17 +535,17 @@ dir: .ops/runs/run-20261016-090143-276d
 
 ### `compoundops runs audit`
 
-**何时用**:合规检查与安全评审——"谁在何时对哪个环境执行了什么 apply、谁批的、哪个安全基线版本放行的、证据在哪"。数据全部来自既有 run 记录(actor / approvals / safety_baseline / commands.log / evidence),本命令只做筛选聚合与导出,无 manifest 也能查。
+**何时用**:合规检查与安全评审——"谁在何时对哪个环境执行了什么 apply、谁批的、哪个安全基线版本放行的、证据在哪"。数据全部来自既有 run 记录（actor / approvals / safety_baseline / commands.log / evidence）,本命令只做筛选聚合与导出,无 manifest 也能查。
 
 | 参数 | 说明 |
 |---|---|
-| `--since` / `--all` | 窗口天数(默认 30)/ 忽略窗口 |
-| `--all-modes` | 默认只看 **apply** 模式(审计关注变更);加此参数包含 read/plan |
+| `--since` / `--all` | 窗口天数（默认 30）/ 忽略窗口 |
+| `--all-modes` | 默认只看 **apply** 模式（审计关注变更）;加此参数包含 read/plan |
 | `--env` / `--actor` / `--task` | 跨维度过滤 |
-| `--root` | 目录:聚合其下各项目(组织级审计,同 `runs report --root`) |
-| `--json` | 机器可读输出(行 + 汇总:按状态计数、操作者名单、各批准人消费的授权数) |
+| `--root` | 目录:聚合其下各项目（组织级审计,同 `runs report --root`） |
+| `--json` | 机器可读输出（行 + 汇总:按状态计数、操作者名单、各批准人消费的授权数） |
 
-文本输出的每条 run 块:时间与 run id、项目/环境/任务/操作者/状态、审批链(批准人 + 摘要前 8 位 + 批准时刻)、安全基线版本、问题行、证据指针(文件数与 run 目录)。
+文本输出的每条 run 块:时间与 run id、项目/环境/任务/操作者/状态、审批链（批准人 + 摘要前 8 位 + 批准时刻）、安全基线版本、问题行、证据指针（文件数与 run 目录）。
 
 ### `compoundops runs prune`
 
@@ -710,12 +710,12 @@ EXP-0002 verified (2026-10-16) — now participates in recall
 
 ### `compoundops experience promote`
 
-**何时用**:把一条**已 verify** 的项目经验推广进组织经验库(v0.11.0)——A 项目踩过的坑,B 项目的 deploy preflight 就能拦。组织库是一个普通 git 仓库的 clone,`$COMPOUNDOPS_ORG_EXPERIENCES` 指向它;`shared/` 全员可见,`teams/<团队>/` 只对声明了 `project.team: <团队>` 的项目生效。promote 是审核责任的交接点:项目里的 `experience verify`(人工门)必须先过,组织库只收已审教训。
+**何时用**:把一条**已 verify** 的项目经验推广进组织经验库（v0.11.0）——A 项目踩过的坑,B 项目的 deploy preflight 就能拦。组织库是一个普通 git 仓库的 clone,`$COMPOUNDOPS_ORG_EXPERIENCES` 指向它;`shared/` 全员可见,`teams/<团队>/` 只对声明了 `project.team: <团队>` 的项目生效。promote 是审核责任的交接点:项目里的 `experience verify`（人工门）必须先过,组织库只收已审教训。
 
 | 参数 | 说明 |
 |---|
 | `EXP-ID` | 项目库中已 verified 的经验 |
-| `--scope` | `shared`(全员)/ `team`(本团队,需 manifest 声明 `project.team`)/ 缺省:声明了团队则 team,否则 shared |
+| `--scope` | `shared`（全员）/ `team`（本团队,需 manifest 声明 `project.team`）/ 缺省:声明了团队则 team,否则 shared |
 | `--force` | 同源经验的再次 promote 覆盖旧版 |
 
 要点:副本获得新的组织库 id,frontmatter 记录 `source_project` / `source_id` / `promoted_at` 溯源;召回时组织经验带 `scope` 与 `source_project` 标注、同分时项目经验优先;组织库的修改/废弃走它自己仓库的 git 流程。promote 后记得把组织库 commit + push,别人的召回才会看到。
@@ -836,7 +836,7 @@ manifest 是 CompoundOps 认识一个项目的**唯一方式**：环境、服务
 | `bastion` | str | — | 跳板机（`user@host[:port]`），SSH 经 `-J` 跳转；跳板机凭据走你现有的 ssh config / agent，manifest 只存目标不存凭据 |
 | `connect_timeout` | int | 10 | SSH 握手超时（秒，须为正整数）——与每条命令的执行超时是两回事 |
 | `retries` | int (0–3) | 0 | **连接级**失败的重试次数：ssh 层握手/连通失败（含 exit 255）才重试；命令本身非零退出**绝不**重试（半途的部署脚本不该被自动重跑） |
-| `two_person_approval` | bool | false | 保护环境双人复核:APPLY 需要两个不同账号各留一条有效授权(见 `compoundops approve`) |
+| `two_person_approval` | bool | false | 保护环境双人复核:APPLY 需要两个不同账号各留一条有效授权（见 `compoundops approve`） |
 | `multiplex` | bool | true | ControlMaster 连接复用（一次握手、多条命令复用，后台 socket 保留 10 分钟）；socket 位于 `~/.compoundops/ssh`（0700），目录建不出来时自动退化为不复用 |
 | `password_env` | str | — | 密码认证（仅 `type: ssh`，v0.17.0 起）：操作者 shell 里的**环境变量名**，值永不进 manifest；变量名必须同时列入顶层 `secrets`（脱敏依赖它，漏列校验失败）。执行时经内置 askpass 助手传给 ssh，不落 argv / 盘。见下文「密码认证」小节 |
 
@@ -1302,7 +1302,7 @@ error: invalid manifest /.../my-app/.ops/project-ops.yaml (3 issue(s)):
 
 原因：连接面（host / user / port 写错、密钥不可用、网络不通）或远端面（`workdir` 不存在、远端缺依赖）失败。manifest 只存 host / user / port / workdir，凭据不落盘——密钥来自 ssh-agent / `~/.ssh/config`；未声明 `password_env` 时连接固定带 `ssh -o BatchMode=yes`（不能交互输密码），声明了则改走密码认证（见第 6 章「密码认证」小节：`EDGE_SSH_PW` 之类变量未 export 时，命令不发起 ssh 并直接报错）。
 
-处置：(1) 核对 manifest 的 `host` / `user` / `port` / `workdir`；(2) 手工验证连通：`ssh -o BatchMode=yes <user>@<host> true`，通了再 `cd <workdir>` 验证目录；(3) 按证据定位：`commands.log` 每行带主机与退出码，deploy / test 失败看 `evidence/*-output.txt` 全量输出，health 细节看 `evidence/health.json`；(4) 需要系统性采集时跑 `diagnose`。退出码对照：255 → 连接或认证失败；127 → 远端找不到命令；其余 → 远端命令自己的退出码。
+处置：（1） 核对 manifest 的 `host` / `user` / `port` / `workdir`；（2） 手工验证连通：`ssh -o BatchMode=yes <user>@<host> true`，通了再 `cd <workdir>` 验证目录；（3） 按证据定位：`commands.log` 每行带主机与退出码，deploy / test 失败看 `evidence/*-output.txt` 全量输出，health 细节看 `evidence/health.json`；（4） 需要系统性采集时跑 `diagnose`。退出码对照：255 → 连接或认证失败；127 → 远端找不到命令；其余 → 远端命令自己的退出码。
 
 ### 6. 经验召不回（recall 查不到明明相关的经验）
 
