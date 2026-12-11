@@ -9,9 +9,9 @@ pause after every line, a longer one after each command.
     python3 demos/media/record_demo.py --out demo-c.cast --rows 17
     python3 demos/media/record_demo.py --out demo-c-video.cast --profile video
 
-The text in the cast is the demo's real output. The only edit is the project
-path, which is shortened to ~/image-search so that no directory of the
-recording machine appears.
+The text in the cast is the demo's real output. Two edits: the project path
+is shortened to ~/image-search so that no directory of the recording machine
+appears, and lines longer than the terminal are wrapped at word boundaries.
 """
 from __future__ import annotations
 
@@ -114,8 +114,7 @@ def wrap_line(line: str, cols: int = COLS) -> list[str]:
     rows = textwrap.wrap(text, width=cols, initial_indent=indent,
                          subsequent_indent="    ", break_long_words=False,
                          break_on_hyphens=False) or [line]
-    return [row[4:] if index and len(row) > cols else row
-            for index, row in enumerate(rows)]
+    return [row.lstrip() if len(row) > cols else row for row in rows]
 
 
 def pace(chunks: list[tuple[float, str]], scenes: tuple[Scene, ...] = SCENES,

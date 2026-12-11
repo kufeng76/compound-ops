@@ -3,6 +3,7 @@ nothing from the recording machine can reach the published GIF."""
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -105,6 +106,8 @@ def test_pace_indents_wrapped_rows_by_four_spaces(rec):
 def test_wrap_line_never_cuts_a_token(rec):
     path = "~/image-search/.ops/runs/run-20261211-073156-e30b/evidence/diagnose-report.md"
     assert rec.wrap_line(f"  report: {path}") == ["  report:", path]
+    token = "a" * 79
+    assert rec.wrap_line(f"  {token}") == [token]   # a first row gives up its indent too
 
 
 def test_every_profile_stays_inside_its_time_limit(rec):
@@ -172,6 +175,8 @@ def test_record_demo_c_shows_the_block_scene_without_local_paths(rec, tmp_path):
     for forbidden in rec.local_identifiers(home_and_temp):
         assert forbidden not in text, "a path of the recording machine reached the cast"
     assert "\n" not in text.replace("\r\n", ""), "a bare newline in the cast"
+    plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)   # without colours and cursor codes
+    assert all(len(row) <= rec.COLS for row in plain.split("\r\n")), "a row wider than the terminal"
     assert "\\$ compoundops" not in text, "the demo echoes commands as '\\$ compoundops'"
     assert text.count("$ compoundops ") == 8
     assert info["scenes"] == len(rec.SCENES)
