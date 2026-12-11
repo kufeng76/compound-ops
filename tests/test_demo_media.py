@@ -64,9 +64,9 @@ def test_pace_clears_the_screen_and_shows_each_caption_once(rec):
     pieces = [piece for _, piece in events]
     assert pieces[0] == rec.CLEAR
     bars = [piece for piece in pieces if piece.startswith(rec.CAPTION)]
-    assert bars == [f"{rec.CAPTION} {scene.caption.ljust(rec.COLS - 3)} {rec.RESET}\n"
+    assert bars == [f"{rec.CAPTION} {scene.caption.ljust(rec.COLS - 2)} {rec.RESET}\n"
                     for scene in rec.SCENES]
-    assert all(len(scene.caption) <= rec.COLS - 3 for scene in rec.SCENES)
+    assert all(len(scene.caption) <= rec.COLS - 2 for scene in rec.SCENES)
 
 
 def test_pace_holds_longest_on_the_blocked_deploy(rec):
@@ -78,6 +78,33 @@ def test_pace_holds_longest_on_the_blocked_deploy(rec):
     timing = rec.PROFILES["gif"]
     assert command == pytest.approx(timing["command_pause"])
     assert blocked == pytest.approx(timing["key_hold"]) and blocked > command
+
+
+def test_pace_wraps_a_long_line_at_word_boundaries(rec):
+    line = ("blocked by failing high-severity preflight check(s) from recalled experience — "
+            "EXP-0001: CANN runtime environment must be present before deploy. Fix the underlying "
+            "condition or pass --accept-risks to proceed anyway\n")
+    text = fake_output().replace("  output: step 1 line\n", line)
+    events, _ = rec.pace(as_chunks(text))
+    piece = next(piece for _, piece in events if "EXP-0001: CANN" in piece)
+    rows = piece.replace("\x1b[1m", "").replace(rec.RESET, "").rstrip("\n").split("\n")
+    assert all(len(row) <= rec.COLS for row in rows), rows
+    assert rows[0].endswith(" —") and rows[1].startswith("    EXP-0001:")
+    assert rows[2].startswith("    underlying")
+    assert piece.startswith("\x1b[1m") and piece.rstrip("\n").endswith(rec.RESET)
+
+
+def test_pace_indents_wrapped_rows_by_four_spaces(rec):
+    path = "~/image-search/.ops/runs/run-1/evidence/service-vector-search-logs.txt"
+    text = fake_output().replace("  output: step 1 line\n", f"  run record: {path}\n")
+    events, _ = rec.pace(as_chunks(text))
+    piece = next(piece for _, piece in events if piece.startswith("  run record:"))
+    assert piece == f"  run record:\n    {path}\n"
+
+
+def test_wrap_line_never_cuts_a_token(rec):
+    path = "~/image-search/.ops/runs/run-20261211-073156-e30b/evidence/diagnose-report.md"
+    assert rec.wrap_line(f"  report: {path}") == ["  report:", path]
 
 
 def test_every_profile_stays_inside_its_time_limit(rec):
@@ -111,12 +138,14 @@ def test_scrub_refuses_to_pass_on_local_identifiers(rec):
 
 def test_write_cast_writes_a_v2_header_and_timed_output_events(rec, tmp_path):
     cast = tmp_path / "x.cast"
-    rec.write_cast(cast, [(0.0, "a\n"), (0.5, "\x1b[1mhi\x1b[0m")], cols=80, rows=24)
-    header, first, second = (json.loads(line)
-                             for line in cast.read_text(encoding="utf-8").splitlines())
+    rec.write_cast(cast, [(0.0, "a\n"), (0.5, "\x1b[1mhi\x1b[0m"), (0.6, "b\r\nc\n")],
+                   cols=80, rows=24)
+    header, first, second, third = (json.loads(line)
+                                    for line in cast.read_text(encoding="utf-8").splitlines())
     assert (header["version"], header["width"], header["height"]) == (2, 80, 24)
     assert first == [0.0, "o", "a\r\n"]
     assert second == [0.5, "o", "\x1b[1mhi\x1b[0m"]
+    assert third == [0.6, "o", "b\r\nc\r\n"]
 
 
 @pytest.mark.skipif(not hasattr(os, "openpty"), reason="needs a pseudo-terminal")

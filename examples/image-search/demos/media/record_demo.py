@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,13 +56,15 @@ SCENES = (
     Scene((7,), "6/6  Fix again and deploy: the incident became a check"),
 )
 
-# Seconds between output events. `gif` is tuned for the README, `video` for
-# the 60-90 second clip that goes with the launch posts.
+# Seconds between output events. `gif` is tuned for the README, `video` for the
+# 60-90 second clip that goes with the launch posts. `caption_hold` is how long
+# a scene's caption stands alone before its first line; `tail_hold` is how long
+# the finished scene stays before the next one clears the screen.
 PROFILES = {
-    "gif": dict(caption_hold=1.6, line_pause=0.12, command_pause=0.7,
-                tail_hold=0.9, key_hold=3.5, max_total=55.0),
-    "video": dict(caption_hold=3.0, line_pause=0.6, command_pause=1.5,
-                  tail_hold=1.5, key_hold=6.0, max_total=85.0),
+    "gif": dict(caption_hold=0.8, line_pause=0.12, command_pause=0.7,
+                tail_hold=2.5, key_hold=3.5, max_total=55.0),
+    "video": dict(caption_hold=1.5, line_pause=0.6, command_pause=1.5,
+                  tail_hold=3.0, key_hold=6.0, max_total=85.0),
 }
 
 
@@ -97,6 +100,24 @@ def split_scenes(text: str, scenes: tuple[Scene, ...] = SCENES) -> list[tuple[st
     return result
 
 
+def wrap_line(line: str, cols: int = COLS) -> list[str]:
+    """Break an output line longer than the terminal at word boundaries.
+
+    Wrapped rows are indented by four spaces so that they read as part of
+    the line above. A token is never cut: one that does not fit next to the
+    indent loses the indent, and the terminal wraps anything still too long.
+    """
+    if len(line) <= cols:
+        return [line]
+    text = line.lstrip()
+    indent = line[:len(line) - len(text)]
+    rows = textwrap.wrap(text, width=cols, initial_indent=indent,
+                         subsequent_indent="    ", break_long_words=False,
+                         break_on_hyphens=False) or [line]
+    return [row[4:] if index and len(row) > cols else row
+            for index, row in enumerate(rows)]
+
+
 def pace(chunks: list[tuple[float, str]], scenes: tuple[Scene, ...] = SCENES,
          profile: str = "gif", cols: int = COLS) -> tuple[list[tuple[float, str]], float]:
     """Turn captured output into [(seconds, text)] events and their total time."""
@@ -112,16 +133,18 @@ def pace(chunks: list[tuple[float, str]], scenes: tuple[Scene, ...] = SCENES,
 
     for caption, body in split_scenes(text, scenes):
         emit(CLEAR, 0.01)
-        emit(f"{CAPTION} {caption.ljust(cols - 3)} {RESET}\n", timing["caption_hold"])
+        emit(f"{CAPTION} {caption.ljust(cols - 2)} {RESET}\n", timing["caption_hold"])
         for line in body.splitlines(keepends=True):
             if line.startswith(COMMAND_PREFIX):
                 pause = timing["command_pause"]
             elif KEY_LINE in line:
-                line = f"\x1b[1m{line.rstrip()}\x1b[0m\n"   # bold: the line the demo is about
                 pause = timing["key_hold"]
             else:
                 pause = timing["line_pause"] if line.strip() else timing["line_pause"] / 2
-            emit(line, pause)
+            rows = wrap_line(line.rstrip("\n"), cols)
+            if KEY_LINE in line:
+                rows = [f"\x1b[1m{row}\x1b[0m" for row in rows]   # bold: the line the demo is about
+            emit("\n".join(rows) + "\n", pause)
         now += timing["tail_hold"]
     total = now
     if total > timing["max_total"]:
@@ -205,7 +228,7 @@ def write_cast(path: Path, events: list[tuple[float, str]], cols: int, rows: int
     with path.open("w", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(header) + "\n")
         for at, piece in events:
-            text = piece.replace("\n", "\r\n")
+            text = piece.replace("\r\n", "\n").replace("\n", "\r\n")
             handle.write(json.dumps([at, "o", text], ensure_ascii=False) + "\n")
 
 
