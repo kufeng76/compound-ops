@@ -16,6 +16,7 @@ appears, and lines longer than the terminal are wrapped at word boundaries.
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import os
 import re
@@ -186,6 +187,7 @@ def capture(argv: list[str], cwd: Path, env: dict[str, str], cols: int = COLS,
     proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave,
                             stderr=slave, start_new_session=True)
     os.close(slave)
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
     try:
         while True:
             if time.monotonic() - started > timeout:
@@ -198,13 +200,16 @@ def capture(argv: list[str], cwd: Path, env: dict[str, str], cols: int = COLS,
             try:
                 data = os.read(master, 65536)
             except OSError:        # EIO: the child closed its side
-                proc.wait(timeout=timeout)
                 break
             if not data:
-                proc.wait(timeout=timeout)
                 break
-            chunks.append((time.monotonic() - started,
-                           data.decode("utf-8", "replace")))
+            text = decoder.decode(data)
+            if text:
+                chunks.append((time.monotonic() - started, text))
+        tail = decoder.decode(b"", final=True)
+        if tail:
+            chunks.append((time.monotonic() - started, tail))
+        proc.wait(timeout=timeout)
     finally:
         os.close(master)
         if proc.poll() is None:

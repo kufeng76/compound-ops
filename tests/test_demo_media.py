@@ -136,7 +136,7 @@ def test_scrub_shortens_the_project_path(rec):
 
 def test_scrub_refuses_to_pass_on_local_identifiers(rec):
     with pytest.raises(ValueError, match="would leak"):
-        rec.scrub("run record: /Users/someone/x\n", {}, ["/Users/someone"])
+        rec.scrub("run record: /home/someone/x\n", {}, ["/home/someone"])
 
 
 def test_write_cast_writes_a_v2_header_and_timed_output_events(rec, tmp_path):
@@ -160,6 +160,7 @@ def test_capture_records_a_command_under_a_pty(rec, tmp_path):
     assert all(at >= 0 for at, _ in chunks)
 
 
+@pytest.mark.skipif(not hasattr(os, "openpty"), reason="needs a pseudo-terminal")
 def test_record_demo_c_shows_the_block_scene_without_local_paths(rec, tmp_path):
     cast = tmp_path / "demo-c.cast"
     info = rec.record(cast)
@@ -175,8 +176,10 @@ def test_record_demo_c_shows_the_block_scene_without_local_paths(rec, tmp_path):
     for forbidden in rec.local_identifiers(home_and_temp):
         assert forbidden not in text, "a path of the recording machine reached the cast"
     assert "\n" not in text.replace("\r\n", ""), "a bare newline in the cast"
+    assert "�" not in text, "UTF-8 replacement character in the cast"
     plain = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)   # without colours and cursor codes
-    assert all(len(row) <= rec.COLS for row in plain.split("\r\n")), "a row wider than the terminal"
+    wide = [row for row in plain.split("\r\n") if len(row) > rec.COLS]
+    assert not wide, wide
     assert "\\$ compoundops" not in text, "the demo echoes commands as '\\$ compoundops'"
     assert text.count("$ compoundops ") == 8
     assert info["scenes"] == len(rec.SCENES)
@@ -184,8 +187,8 @@ def test_record_demo_c_shows_the_block_scene_without_local_paths(rec, tmp_path):
 
 
 def test_record_refuses_to_write_a_cast_with_a_local_path(rec, tmp_path, monkeypatch):
-    monkeypatch.setattr(rec, "capture",
-                        lambda *args, **kwargs: [(0.0, f"run record: {Path.home()}/x\n")])
+    leaked = fake_output() + f"run record: {Path.home()}/x\n"
+    monkeypatch.setattr(rec, "capture", lambda *args, **kwargs: [(0.0, leaked)])
     cast = tmp_path / "leak.cast"
     with pytest.raises(ValueError, match="would leak"):
         rec.record(cast)

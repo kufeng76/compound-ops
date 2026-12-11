@@ -3,7 +3,14 @@ of conduct and the issue templates."""
 import re
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[1]
+IN_GIT_CHECKOUT = (REPO / ".git").exists()
+pytestmark = pytest.mark.skipif(
+    not IN_GIT_CHECKOUT,
+    reason="community files are not copied into the wheel-check directory",
+)
 
 
 def test_roadmap_explains_how_to_vote_and_lists_the_planned_items():
@@ -25,6 +32,8 @@ def test_code_of_conduct_is_contributor_covenant_2_1_without_placeholders():
 
 def test_issue_templates_do_not_hardcode_a_version():
     templates = REPO / ".github" / "ISSUE_TEMPLATE"
-    offenders = [path.name for path in sorted(templates.glob("*.yml"))
-                 if re.search(r"\b0\.\d+\.\d+\b", path.read_text(encoding="utf-8"))]
+    files = sorted(templates.glob("*.yml")) + sorted(templates.glob("*.yaml"))
+    assert files, "expected at least one issue template"
+    offenders = [path.name for path in files
+                 if re.search(r"\b\d+\.\d+\.\d+\b", path.read_text(encoding="utf-8"))]
     assert offenders == []
