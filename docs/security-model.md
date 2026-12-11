@@ -222,8 +222,10 @@ captured command output remains covered by the best-effort redactor (section 4).
   `read_only_commands` entry is trusted. Manifest review is the control.
 - No per-host RBAC, no audit trail beyond git + run records, no encryption of
   run records at rest.
-- The interactive confirmation only works on a TTY; in agent context the
-  `--approve` flag plus conversation log is the audit trail.
+- The approval gate rests on the TTY check: it refuses the agent's
+  non-interactive stdin and cannot tell a forged pty from a human's terminal
+  (§2). For work that needs real isolation, run it over SSH as a dedicated
+  low-privilege user (§5).
 
 ## 8. Feedback tokens
 
