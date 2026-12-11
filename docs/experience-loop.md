@@ -135,7 +135,7 @@ sections are scaffolded for a human/agent to fill in. The candidate's
 ## 4. Recall
 
 Any important task — especially `deploy`, `verify` after changes, `diagnose`,
-`rollback` — begins with `compoundops recall`. V0.1 uses rule-based scoring over
+`rollback` — begins with `compoundops recall`. Recall uses rule-based scoring over
 frontmatter + body text. No embeddings.
 
 Query inputs (all optional, taken from the workflow context or CLI flags):
@@ -223,7 +223,7 @@ mechanism. No service, no index.
   redacted content — anything internal goes to teams/ or stays
   un-promoted.
 
-## 7. What V0.1 deliberately does not build
+## 7. What CompoundOps deliberately does not build
 
 No vector database, no GraphRAG, no knowledge graph, no embedding pipeline, no
 automatic conflict resolution between experiences, no experience ranking

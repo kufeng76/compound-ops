@@ -95,11 +95,11 @@ command → mutating? ── no ──→ allowed in READ and above
         └── yes ────────────→ requires APPLY
 ```
 
-Read-only classification (V0.1):
+Read-only classification:
 - Built-in allowlist of programs: `cat, head, tail, ls, ps, pgrep, ss, lsof,
   netstat, df, du, free, uptime, uname, hostname, id, whoami, printenv
   (env itself runs its argument as a command, so it is NOT allowlisted),
-  date, curl, wget (GET flags only in V0.1: no -T/--post-file, no
+  date, curl, wget (GET flags only: no -T/--post-file, no
   -o/--output), ping, nc,
   docker ps|images|inspect|logs|stats, systemctl status|show|list-units|is-active,
   journalctl, grep, wc, find (no -delete/-exec/-fls), test, git status|log|diff|show`
@@ -216,7 +216,7 @@ captured command output remains covered by the best-effort redactor (section 4).
   the safety floor is structural — READ/PLAN modes physically cannot mutate,
   regardless of what a log line tells the agent to do.
 
-## 7. V0.1 limits (documented, not hidden)
+## 7. Limits (documented, not hidden)
 
 - Command classification is lexical, not semantic; a mislabeled
   `read_only_commands` entry is trusted. Manifest review is the control.
