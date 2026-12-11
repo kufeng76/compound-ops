@@ -60,10 +60,12 @@ prefers existing project automation over inventing new automation.
 
 The animated image at the top of the repository README is this demo, recorded
 and re-timed by `demos/media/record_demo.py`. Nothing is acted: the text is
-the demo's real output, with the project path shortened to `~/image-search`.
+the demo's real output, with the project path shortened to `~/image-search`
+and long lines wrapped at word boundaries.
 
 When the demo changes, record it again and render with
-[agg](https://docs.asciinema.org/manual/agg/) and ffmpeg:
+[agg](https://docs.asciinema.org/manual/agg/) and ffmpeg (the script uses the
+Menlo font, preinstalled on macOS):
 
 ```bash
 python3 demos/media/record_demo.py --out /tmp/demo-c.cast --rows 17
@@ -72,7 +74,8 @@ sh demos/media/render.sh /tmp/demo-c.cast /tmp/demo-c-video.cast /tmp/demo-media
 ```
 
 Then copy the GIF from the output directory over the one the README shows
-(it lives under docs/assets in the repository) and keep it below 4.5 MB: the
-Claude plugin directory stops validating files of 5 MiB or more, and the
-repository root is the plugin folder. The MP4 is for posts, not for the
-repository.
+(it lives under docs/assets in the repository). It comes out about 800 px
+wide, which GitHub shows at its natural size; keep its playback under 60
+seconds and its size below 4.5 MB: the Claude plugin directory stops
+validating files of 5 MiB or more, and the repository root is the plugin
+folder. The MP4 is for posts, not for the repository.
