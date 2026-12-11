@@ -15,6 +15,8 @@ verified experience that blocks the next one.
 > READ / PLAN / APPLY gates, and yesterday's incident becomes tomorrow's
 > preflight check.
 
+![Demo C: the same fault takes a deploy down once, and is blocked the second time](https://raw.githubusercontent.com/kufeng76/compound-ops/main/docs/assets/demo-c.gif)
+
 ## Why
 
 Agents can already run commands. What they lack is what operations demands: a
@@ -34,7 +36,9 @@ sh demos/run-demo-c.sh                     # watch a repeat incident get blocked
 ```
 
 The package is published on PyPI as **CumulOps**; the command it installs is
-`compoundops`.
+`compoundops`. If pip refuses with `externally-managed-environment` (Homebrew,
+Debian, Ubuntu and Fedora Pythons do), use `pipx install cumulops` or a
+virtualenv.
 
 Demo C is the whole idea in one script (under a minute, local files only): a
 deploy fails, the agent diagnoses it from evidence, the fix is captured as an
@@ -63,7 +67,10 @@ first (`pip install cumulops`), then run:
 
 After that `/compound-ops` runs the skill, and Claude picks it up on its own
 whenever a task calls for it. Codex and Cursor users keep
-`compoundops skill-install --host all`.
+`compoundops skill-install --host all`. Any agent that reads the Agent Skills
+format can also take the skill straight from this repository with
+`npx skills add kufeng76/compound-ops`; the CLI is still required, because the
+skill only tells the agent how to drive it.
 
 ## The loop
 
@@ -114,6 +121,32 @@ Cursor all drive the same core.
 No web UI, no database, no vector store, no Kubernetes operator, no CMDB, no
 monitoring platform — and it never replaces your test / deploy / rollback
 scripts. CompoundOps wraps the automation you already have.
+
+## Proof from real projects
+
+Two real projects and one lab environment have run on it since October 2026.
+The numbers are small, and reported as they are.
+
+| Shape | Measured |
+|---|---|
+| A service deployed by shell scripts over SSH | 59 recorded runs, 85% success; 12 deploys, 92% success. One 30-day window: 21 runs, 95%. Preflight has blocked one high-severity deploy so far. Onboarding took about half a day. |
+| A docker-compose data pipeline (lab, synthetic data) | After a fault was injected, one `compoundops diagnose --service s3 --json` located the failing sample service — previously ten-odd minutes of digging through containers by hand. |
+| A systemd-managed platform with a MySQL component | Backups run as recorded tasks: 13 of 13 tables dumped, and the password appears 0 times in run records and evidence. Two real defects reported through `compoundops feedback` were each fixed within one release. |
+
+The largest measured gain is evidence: later diagnoses carried complete
+container-side output and no longer needed a login on the target machine.
+Case pages (Chinese): [docs/benchmarks/](docs/benchmarks/).
+
+## Status
+
+Version 0.20.x, maintained by one person, with no external users yet —
+the projects behind the numbers above are ones I work with. Issues
+get a first reply within about 48 hours; there is no SLA.
+[ROADMAP.md](ROADMAP.md) lists what is planned and how to vote on it;
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to pitch in.
+
+Tried it on a real project? Tell me how it went in an issue labeled
+[`adoption`](https://github.com/kufeng76/compound-ops/labels/adoption).
 
 ## Documentation
 
