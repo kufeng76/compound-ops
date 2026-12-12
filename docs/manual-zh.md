@@ -1004,7 +1004,7 @@ resources:
       warn_percent: 85         # int，默认 85
 ```
 
-health / inspect 对每条规则执行 `df -h <path>`，使用率达到阈值即产生 `disk usage N% on <path> (threshold M%)` 告警（结果 DEGRADED，不是 FAILED）。完全不声明 `resources` 时退化为一条默认规则：工作目录 `df -h .` @ 85%。`warn_percent` > 100 永远不会触发（df 最高只能报告 100%）——`validate` 会对此给出 `warning:` 提示；恰好 100 时磁盘真正占满仍会触发告警。
+health / inspect 对每条规则执行 `df -h <path>`，使用率达到阈值即产生 `disk usage N% on <path> (threshold M%)` 告警（结果 DEGRADED，不是 FAILED）。完全不声明 `resources` 时退化为一条默认规则：工作目录 `df -h .` @ 85%。`warn_percent` > 100 永远不会触发（df 最高只能报告 100%）——`validate` 会对此给出 `warning:` 提示；恰好 100 时磁盘真正占满仍会触发告警。`warn_percent` <= 0 则总是触发，每次 health 检查都报一条告警——`validate` 同样给出 `warning:` 提示。
 
 `diagnose.facts`——声明的只读事实进诊断报告：
 
@@ -1052,7 +1052,7 @@ error: invalid manifest <path> (1 issue(s)):
 
 自定义任务占了内置子命令名。修法：换一个任务名（如 `deploy-all`），再用 `compoundops run deploy-all` 调用。
 
-校验通过后 `validate` 还可能输出 `warning:` **建议**（不退出非 0）：声明的 secret 未在当前 shell 设置、`warn_percent` > 100 永不触发（df 最高只能报告 100%；恰好 100 时磁盘真正占满仍会触发）。校验只看结构与引用，不看命令是否真的存在、是否只读——那要靠工作流真正执行（run 记录留痕）与 manifest 评审。
+校验通过后 `validate` 还可能输出 `warning:` **建议**（不退出非 0）：声明的 secret 未在当前 shell 设置、`warn_percent` > 100 永不触发（df 最高只能报告 100%；恰好 100 时磁盘真正占满仍会触发）、`warn_percent` <= 0 总是触发。校验只看结构与引用，不看命令是否真的存在、是否只读——那要靠工作流真正执行（run 记录留痕）与 manifest 评审。
 
 ### init 模板差异
 
@@ -1117,7 +1117,7 @@ scaffolded /path/to/my-app/.ops/project-ops.yaml (template: scripts)
 
 ### `compoundops validate`
 
-**何时用**：manifest 的即时校验器，第 6 章"编辑→validate→修正"循环的工具侧。无副作用、全量收集问题（一次列出全部而不是停在第一个错；报错样例与读法见第 6 章"校验报错怎么读"）。通过时输出 `<manifest 绝对路径>: OK`、退出码 `0`；另有两种不改变退出码的 `warning:` 建议——声明的 secret 未在当前 shell 设置、`warn_percent` > 100 永不触发（第 6 章）。
+**何时用**：manifest 的即时校验器，第 6 章"编辑→validate→修正"循环的工具侧。无副作用、全量收集问题（一次列出全部而不是停在第一个错；报错样例与读法见第 6 章"校验报错怎么读"）。通过时输出 `<manifest 绝对路径>: OK`、退出码 `0`；另有两种不改变退出码的 `warning:` 建议——声明的 secret 未在当前 shell 设置、`warn_percent` > 100 永不触发、`warn_percent` <= 0 总是触发（第 6 章）。
 
 | 参数 | 说明 |
 |---|---|
@@ -1294,7 +1294,7 @@ error: invalid manifest /.../my-app/.ops/project-ops.yaml (3 issue(s)):
 
 原因：DEGRADED 不只看服务——依赖不可达与磁盘水位告警同样降级。不声明 `resources` 时只有一条默认规则：`df -h .` @ 85%——`.` 是命令执行位置所在的文件系统（local 环境即项目根；`type: ssh` 环境是 `env.workdir` 所在盘）。跳板机或共享 home 分区占用高时，与服务无关的文件系统超线也会把总评拉成 DEGRADED。
 
-处置：看告警行里的路径与阈值，判断是不是与服务相关的盘。与服务真正相关的数据盘用 `resources.disk` 按路径定向声明（每条 `path` + `warn_percent`，health / inspect 对每条规则各跑一次 `df`）；无关路径不声明、不误伤；共享盘水位确实高就清理或调阈值。语义与边界（`warn_percent` > 100 永不触发）见第 6 章"可选观测键"。
+处置：看告警行里的路径与阈值，判断是不是与服务相关的盘。与服务真正相关的数据盘用 `resources.disk` 按路径定向声明（每条 `path` + `warn_percent`，health / inspect 对每条规则各跑一次 `df`）；无关路径不声明、不误伤；共享盘水位确实高就清理或调阈值。语义与边界（`warn_percent` > 100 永不触发，<= 0 总是触发）见第 6 章"可选观测键"。
 
 ### 5. SSH 环境上的命令失败怎么排查
 
