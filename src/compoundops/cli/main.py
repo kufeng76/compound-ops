@@ -641,6 +641,10 @@ def do_validate(args: argparse.Namespace, project_dir: Path) -> int:
                 advisories.append(
                     f"resources.disk[{rule.path}].warn_percent "
                     f"{rule.warn_percent} is >= 100 and can never trigger")
+            elif rule.warn_percent <= 0:
+                advisories.append(
+                    f"resources.disk[{rule.path}].warn_percent "
+                    f"{rule.warn_percent} is <= 0 and always triggers")
     if getattr(args, "json", False):
         print(json.dumps({"ok": True, "command": "validate",
                           "manifest": str(path), "advisories": advisories}))

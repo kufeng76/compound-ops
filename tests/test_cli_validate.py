@@ -60,6 +60,24 @@ class TestValidateAdvisories:
         out = capsys.readouterr().out
         assert "warning:" in out and "warn_percent" in out
 
+    def test_threshold_of_zero_is_advisory(self, tmp_path, capsys):
+        self._manifest(tmp_path,
+                       "project: {name: x}\nenvironments: {dev: {type: local}}\n"
+                       "resources:\n  disk:\n    - path: /data1\n      warn_percent: 0\n")
+        assert main(["validate", "--project-dir", str(tmp_path)]) == 0
+        out = capsys.readouterr().out
+        assert "warning:" in out and "warn_percent 0 is <= 0 and always triggers" in out
+
+    def test_negative_threshold_is_advisory(self, tmp_path, capsys):
+        import json
+        self._manifest(tmp_path,
+                       "project: {name: x}\nenvironments: {dev: {type: local}}\n"
+                       "resources:\n  disk:\n    - path: /data1\n      warn_percent: -5\n")
+        assert main(["validate", "--project-dir", str(tmp_path), "--json"]) == 0
+        advisories = json.loads(capsys.readouterr().out)["advisories"]
+        assert advisories == [
+            "resources.disk[/data1].warn_percent -5 is <= 0 and always triggers"]
+
     def test_threshold_at_100_is_not_advisory(self, tmp_path, capsys):
         import json
         self._manifest(tmp_path,
