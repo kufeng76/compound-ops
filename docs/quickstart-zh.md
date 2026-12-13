@@ -252,5 +252,5 @@ facts、长时建模任务（`verify: health`）与数据盘涨盘规则。该�
 - **团队推广 checklist（接入 SOP / 团队约定 / 成效指标 / 常见坑）**：[docs/adoption-checklist-zh.md](adoption-checklist-zh.md)
 - **标杆案例模板（一页/项目，含 reid-eval-pilot 真实示例）**：[docs/benchmark-case-template-zh.md](benchmark-case-template-zh.md)
 - 安全模型（READ/PLAN/APPLY、生产审批门、脱敏）：[docs/security-model.md](security-model.md)
-- 架构与 V0.1 边界：[docs/architecture.md](architecture.md)
+- 架构与范围：[docs/architecture.md](architecture.md)
 - 经验闭环规范：[docs/experience-loop.md](experience-loop.md)
