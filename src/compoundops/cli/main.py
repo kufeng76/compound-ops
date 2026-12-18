@@ -66,7 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version",
                         version=f"%(prog)s {__version__}")
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--project-dir", default=".", help="target project root (default: cwd)")
+    common.add_argument("--project-dir", default=argparse.SUPPRESS,
+                        help="target project root (default: cwd)")
 
     workflow_parent = argparse.ArgumentParser(add_help=False, parents=[common])
     workflow_parent.add_argument("--env", default="dev", help="environment from the manifest (default: dev)")

@@ -159,3 +159,22 @@ class TestExperienceGroupJsonFlag:
         proc = run_cli(["experience", "--json", "list"], local_project)
         data = json.loads(proc.stdout)
         assert data["ok"] is True and "experiences" in data["data"]
+
+
+class TestExperienceProjectDirFlag:
+    def test_project_dir_before_and_after_subcommand(self, local_project):
+        other = local_project / "elsewhere"
+        other.mkdir()
+        for args in (
+            ["experience", "--project-dir", str(local_project), "list", "--json"],
+            ["experience", "list", "--project-dir", str(local_project), "--json"],
+            ["experience", "--json", "--project-dir", str(local_project), "list"],
+        ):
+            proc = run_cli(args, other)
+            assert proc.returncode == 0, proc.stdout + proc.stderr
+            assert json.loads(proc.stdout)["data"]["experiences"] == []
+
+    def test_project_dir_defaults_to_cwd(self, local_project):
+        proc = run_cli(["experience", "list", "--json"], local_project)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert json.loads(proc.stdout)["data"]["experiences"] == []
