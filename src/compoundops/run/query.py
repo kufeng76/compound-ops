@@ -665,7 +665,11 @@ def build_audit(runs: list[RunSummary], *, days: int | None, now: datetime,
     approver chain, safety baseline version, evidence pointers."""
     cutoff = now - timedelta(days=days) if days is not None else None
     rows = []
-    for r in runs:
+    for r in sorted(
+        runs,
+        key=lambda r: (r.started_at_dt or _EPOCH, r.id),
+        reverse=True,
+    ):
         if r.unreadable:
             continue
         if not all_modes and r.mode != "apply":
