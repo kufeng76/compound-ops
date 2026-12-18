@@ -74,6 +74,29 @@ class TestAuditBuild:
         text = render_audit(build_audit(self._runs(tmp_path), days=30, now=now))
         assert "- distinct actors: ops1, ops2" in text
 
+    def test_render_skips_blank_problems(self, tmp_path):
+        from compoundops.run.query import build_audit, load_runs, render_audit
+        now = datetime.now().astimezone()
+        write_run(tmp_path / ".ops" / "runs", "run-blank", mode="apply",
+                  status="failed",
+                  problems=["", "   ", "\ndisk full\nmore detail",
+                            "second", "third", "fourth"])
+        text = render_audit(build_audit(load_runs(tmp_path), days=30, now=now))
+        assert "    ! disk full" in text
+        assert "    ! second" in text and "    ! third" in text
+        assert "fourth" not in text  # three-problem limit kept
+        assert "    ! \n" not in text
+
+    def test_render_blank_only_problems_no_warning_lines(self, tmp_path):
+        from compoundops.run.query import build_audit, load_runs, render_audit
+        now = datetime.now().astimezone()
+        write_run(tmp_path / ".ops" / "runs", "run-blank-only", mode="apply",
+                  status="failed", problems=["", "   "])
+        text = render_audit(build_audit(load_runs(tmp_path), days=30, now=now))
+        assert "run-blank-only" in text
+        assert "evidence:" in text
+        assert "    !" not in text
+
     def test_render_distinct_actors_dash_when_unknown(self, tmp_path):
         from compoundops.run.query import build_audit, load_runs, render_audit
         now = datetime.now().astimezone()
