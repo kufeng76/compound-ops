@@ -738,9 +738,19 @@ def render_audit(data: dict) -> str:
             lines.append(f"    approved by {who} (digest {digest}…, at {at})")
         if row["safety_baseline"]:
             lines.append(f"    baseline: {row['safety_baseline']}")
-        for problem in row["problems"][:3]:
-            first = problem.splitlines()[0]
-            lines.append(f"    ! {elide(first, 120)}")
+        shown = 0
+        for problem in row["problems"]:
+            # Hand-edited run files can carry blank/whitespace-only
+            # entries; skip them (an empty string has no first line)
+            # and show the first nonblank line of each useful problem.
+            first = next((line for line in problem.splitlines()
+                          if line.strip()), None)
+            if first is None:
+                continue
+            lines.append(f"    ! {elide(first.strip(), 120)}")
+            shown += 1
+            if shown == 3:
+                break
         lines.append(f"    evidence: {row['evidence_files']} file(s) — "
                      f"{row['run_dir']}")
     return "\n".join(lines)
