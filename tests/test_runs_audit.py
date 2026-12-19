@@ -106,10 +106,10 @@ class TestAuditBuild:
 
 
 class TestAuditCLI:
-    def _project(self, tmp_path, name="proj-a"):
+    def _project(self, tmp_path, name="proj-a", *, when=1):
         ops = tmp_path / name / ".ops"
         ops.mkdir(parents=True)
-        _apply_run(ops / "runs", "run-x", project=name)
+        _apply_run(ops / "runs", "run-x", project=name, when=when)
         return tmp_path / name
 
     def _cli(self, args, cwd):
@@ -136,6 +136,29 @@ class TestAuditCLI:
         proc = self._cli(["runs", "audit", "--all-modes", "--json"], proj)
         ids = {r["id"] for r in json.loads(proc.stdout)["data"]["runs"]}
         assert ids == {"run-x", "run-read"}
+
+    def test_root_audit_orders_runs_newest_first_in_text_and_json(self, tmp_path):
+        self._project(tmp_path, "alpha", when=2)
+        self._project(tmp_path, "beta", when=1)
+
+        json_proc = self._cli(
+            ["runs", "audit", "--root", str(tmp_path), "--all", "--json"],
+            tmp_path,
+        )
+        assert json_proc.returncode == 0, json_proc.stdout + json_proc.stderr
+
+        rows = json.loads(json_proc.stdout)["data"]["runs"]
+        assert [row["project"] for row in rows] == ["beta", "alpha"]
+
+        text_proc = self._cli(
+            ["runs", "audit", "--root", str(tmp_path), "--all"],
+            tmp_path,
+        )
+        assert text_proc.returncode == 0, text_proc.stdout + text_proc.stderr
+
+        assert text_proc.stdout.index("run-x  beta/") < (
+            text_proc.stdout.index("run-x  alpha/")
+        )
 
     def test_root_aggregates_projects(self, tmp_path):
         self._project(tmp_path, "alpha")
