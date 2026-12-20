@@ -1,12 +1,14 @@
 # Workflow reference
 
-Per-workflow guidance for the agent, with current implementation status
-(V0.1 phased build; update this table as phases land).
+Check CLI help before using the preview or demo. For preview use only
+`compoundops init --detect --dry-run --json`. For the isolated POSIX demo use
+`compoundops demo`. If unsupported, stop. Never run a protected test with a
+CLI that lacks `test --approve`. See [approval gates](safety.md#approval-gates).
 
 | Workflow | Command shape | Min mode | Status |
 |---|---|---|---|
 | inspect | `compoundops inspect --env <env>` | read | live |
-| test | `compoundops test --env <env> --mode apply` | apply | live |
+| test | `compoundops test --env <env> --mode apply [--approve]` | apply | live |
 | verify | `compoundops verify --env <env>` | read | live |
 | health | `compoundops health --env <env>` | read | live |
 | deploy | `compoundops deploy --env <env> [--mode plan\|apply] [--approve] [--accept-risks]` | plan | live |

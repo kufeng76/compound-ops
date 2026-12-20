@@ -320,13 +320,12 @@ class TestSkillCheckPluginInstall:
                                                            capsys):
         config = tmp_path / "claude-config"
         root = install_fake_plugin(config / "plugins", version=__version__)
-        home = tmp_path / "home"
-        install_fake(home / ".claude" / "skills", version=__version__)
+        install_fake(config / "skills", version=__version__)
         data = self._check(tmp_path, monkeypatch, capsys, config)
         assert data["overall"] == "ok"
         assert {(loc["kind"], loc["path"]) for loc in data["locations"]} == {
             ("plugin", str(root / "skills" / "compound-ops")),
-            ("user", str(home / ".claude" / "skills" / "compound-ops")),
+            ("user", str(config / "skills" / "compound-ops")),
         }
 
     def test_neither_installed(self, tmp_path, monkeypatch, capsys):
@@ -387,12 +386,11 @@ class TestSkillCheckPluginInstall:
         # the cache path is long and cryptic: say which line is the plugin
         config = tmp_path / "claude-config"
         root = install_fake_plugin(config / "plugins", version=__version__)
-        home = tmp_path / "home"
-        install_fake(home / ".claude" / "skills", version=__version__)
+        install_fake(config / "skills", version=__version__)
         report = self._report(tmp_path, monkeypatch, capsys, config)
         assert report.splitlines() == [
             f"skill check (cli v{__version__}):",
-            f"  {home / '.claude' / 'skills' / 'compound-ops'}   match (v{__version__})",
+            f"  {config / 'skills' / 'compound-ops'}   match (v{__version__})",
             f"  {root / 'skills' / 'compound-ops'}   [claude code plugin]   "
             f"match (v{__version__})",
             "overall: ok",

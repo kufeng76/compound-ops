@@ -28,7 +28,7 @@ _SUBCOMMAND_RULES: dict[str, set[str]] = {
     "docker": {"ps", "images", "inspect", "logs", "stats", "version", "top"},
     "systemctl": {"status", "show", "list-units", "is-active", "is-enabled", "--version"},
     "git": {"status", "log", "diff", "show", "rev-parse", "describe", "branch", "remote"},
-    "journalctl": set(),  # all journalctl usage is read-only
+    "journalctl": set(),  # flag checks below
     "npu-smi": {"info"},  # Ascend query verb; set/-upg/reset are mutating
 }
 
@@ -36,11 +36,18 @@ _SUBCOMMAND_RULES: dict[str, set[str]] = {
 _FORBIDDEN_FLAGS = {
     "curl": {"-X", "--request", "-d", "--data", "--data-binary", "--data-raw",
              "-T", "--upload-file", "-F", "--form", "--form-string",
-             "-o", "--output"},
-    "wget": {"-O", "--output-document", "--post-data", "--post-file"},
+             "-o", "--output", "--remote-name", "--remote-name-all", "--config",
+             "--dump-header", "--cookie-jar", "--trace", "--trace-ascii", "--libcurl",
+             "--data-urlencode", "--json", "--create-dirs",
+             "--output-dir", "--etag-save", "--hsts", "--alt-svc", "--log-file"},
+    "git": {"--output", "--ext-diff", "--textconv", "--exec", "--open-files-in-pager"},
+    "journalctl": {"--rotate", "--flush", "--sync", "--relinquish-var",
+                   "--setup-keys", "--update-catalog", "--vacuum-size",
+                   "--vacuum-time", "--vacuum-files", "--cursor-file"},
     "find": {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint",
-             "-fprintf", "-fls"},
-    "nvidia-smi": {"-r", "--gpu-reset", "-pl", "--power-limit",
+             "-fprintf", "-fprint0", "-fls"},
+    "ss": {"--kill", "--diag"},
+    "nvidia-smi": {"-f", "--filename", "-r", "--gpu-reset", "-pl", "--power-limit",
                    "-ac", "--applications-clocks", "-acp",
                    "--application-clock-defaults", "-lgc", "--lock-gpu-clocks",
                    "-lmc", "--lock-memory-clocks", "-rgc", "--reset-gpu-clocks",
@@ -91,7 +98,7 @@ def _effective_operators(command: str) -> list[str]:
             quoted = "'"
         elif ch == '"':
             quoted = '"'
-        elif ch in ";|<>&":
+        elif ch in ";|<>&\n":
             found.append(ch)
         elif ch == "`":
             found.append("`")
@@ -134,11 +141,46 @@ def classify_readonly(command: str, extra_allowed: list[str] | None = None) -> t
         allowed_subs = _SUBCOMMAND_RULES[program]
         if allowed_subs and len(argv) > 1 and argv[1] not in allowed_subs:
             return False, f"{program} {argv[1]!r} is not a read-only subcommand"
-        return True, ""
-    if program in _READ_ONLY_PROGRAMS:
+    if program in _READ_ONLY_PROGRAMS or program in _SUBCOMMAND_RULES:
+        args = argv[1:]
+        # Several system utilities accept a new value as a positional
+        # argument. Only admit query forms before approval.
+        if program == "hostname" and any(a not in {
+                "-a", "-d", "-f", "-i", "-I", "-s", "-A", "--alias", "--domain",
+                "--fqdn", "--ip-address", "--all-ip-addresses", "--short",
+                "--all-fqdns"} for a in args):
+            return False, "hostname is restricted to queries"
+        if program == "date" and any(
+                a not in {"-u", "--utc", "--universal", "-R", "--rfc-email", "-I"}
+                and not a.startswith(("+", "--iso-8601=", "--rfc-3339=", "--date="))
+                for a in args):
+            return False, "date is restricted to displaying a time"
+        if program == "nc":
+            flags = [a[1:] for a in args if a.startswith("-")]
+            if not any("z" in f for f in flags) or any(
+                    c not in "zvnw46u0123456789" for f in flags for c in f):
+                return False, "nc requires a zero-I/O probe"
+        if program == "git" and args:
+            if args[0] == "branch" and any(arg not in {
+                    "--show-current", "--list", "--all", "--remotes", "-a", "-r",
+                    "-v", "-vv", "--verbose", "--no-color"} for arg in args[1:]):
+                return False, "git branch is restricted to listing branches"
+            if args[0] == "remote" and args[1:] not in ([], ["-v"], ["--verbose"]):
+                return False, "git remote is restricted to listing remotes"
+        if program == "wget":
+            # An ordinary GET saves a file. Only allow explicit probes.
+            if not any(a in {"--spider", "-qO-"} for a in args) or any(
+                    a.startswith("-") and a not in {"--spider", "-qO-", "-q", "--quiet"}
+                    for a in args):
+                return False, "wget must be a read-only probe"
         forbidden = _FORBIDDEN_FLAGS.get(program, set())
-        for arg in argv[1:]:
-            if arg in forbidden:
+        for arg in args:
+            option = arg.partition("=")[0]
+            # curl and ss combine short flags and accept attached values.
+            short_write = (arg.startswith("-") and not arg.startswith("--") and (
+                (program == "curl" and any(c in "XdoOTFDcK" for c in arg[1:]))
+                or (program == "ss" and any(c in "KD" for c in arg[1:]))))
+            if option in forbidden or short_write:
                 return False, f"{program} argument {arg} can write or execute"
         return True, ""
     return False, f"program {program!r} is not in the READ allowlist"

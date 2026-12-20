@@ -3,69 +3,109 @@
 [![CI](https://github.com/kufeng76/compound-ops/actions/workflows/ci.yml/badge.svg)](https://github.com/kufeng76/compound-ops/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/cumulops)](https://pypi.org/project/CumulOps/)
 [![Python](https://img.shields.io/pypi/pyversions/cumulops)](https://pypi.org/project/CumulOps/)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/kufeng76/compound-ops/blob/main/LICENSE)
 
 **Turn a deployment failure into a check that catches it next time.**
 
-CompoundOps wraps your existing scripts. It records what failed, lets you
-review a proposed fix, and runs the checks you approve before the next
-deploy. You can use the CLI directly or through Claude Code, Codex, or Cursor.
+Keep your shell scripts or Compose workflow. CompoundOps records a failed deploy
+and lets a teammate review a preflight check. When a **verified** lesson matches
+and its **high-severity check fails**, the CLI blocks the retry by default.
+A candidate alone cannot run checks. Use the CLI alone or with Codex, Claude Code or Cursor.
 
-## Try a repeat failure locally
+[中文快速入门](https://github.com/kufeng76/compound-ops/blob/main/docs/quickstart-zh.md) ·
+[English quickstart](https://github.com/kufeng76/compound-ops/blob/main/docs/quickstart.md) ·
+[How the check works](https://github.com/kufeng76/compound-ops/blob/main/docs/experience-loop.md)
 
-In this simulation, two services start before a third fails because a
-runtime is missing. The script restores the runtime and simulates a
-reviewer adding a check. When the runtime disappears again, the check
-blocks the deployment **before the first service starts**.
-
-Use Git, [uv](https://docs.astral.sh/uv/), and a POSIX shell in a directory
-with room for a **fresh clone**. No agent, API key, or global CLI install
-is required. Each run resets `state/`, `logs/`, `.ops/runs/`, and
-`.ops/knowledge/` inside `examples/image-search/`.
-
-```sh
-git clone --depth 1 https://github.com/kufeng76/compound-ops.git &&
-uv run --directory compound-ops --isolated --locked sh examples/image-search/demos/run-demo-c.sh
-```
-
-Look for these three results in order. The first two failures are intentional.
-
-| Step | What you should see |
+| Simulated incident | What happens |
 | --- | --- |
-| First deploy | `deploy command failed (exit=1)` after a partial start |
-| Same fault after review | `EXP-0001` and `blocked as expected — exit 2` |
-| Runtime restored | `verified READY` followed by `Demo C complete` |
+| First attempt | API and frontend start. Vector search fails on a missing runtime. |
+| Same fault after review | `EXP-0001` fails preflight. Exit 2, **0 new deploy script calls**. |
+| After repair | The deploy script runs once and all three services verify `READY`. |
 
 ![Terminal showing a partial deployment, a blocked retry and recovery](https://raw.githubusercontent.com/kufeng76/compound-ops/main/docs/assets/demo-c.gif)
 
-[Read the demo script](examples/image-search/demos/run-demo-c.sh) ·
-[Find a first issue](https://github.com/kufeng76/compound-ops/labels/good%20first%20issue) ·
-[中文快速入门](docs/quickstart-zh.md)
+## Try a repeat failure locally
 
-## Use CompoundOps on your project
-
-Install the CLI in a Python 3.10+ virtual environment. The PyPI package is
-**CumulOps** and the command is `compoundops`. For a standalone install,
-use `pipx install cumulops` instead.
+In a fresh Python 3.10+ virtual environment, install **CumulOps** from PyPI.
+The command is **compoundops**. No model, API key or skill required.
 
 ```sh
-pip install cumulops
+python -m pip install cumulops
 compoundops --version
+compoundops --help
+compoundops init --help
 ```
 
-To use an agent, install the skill for Claude Code, Codex, and Cursor:
+**On POSIX**, run the installed demo from any directory. It simulates human
+review in a disposable project and counts actual script calls. Look for
+`delta=0` on the blocked retry and `delta=1` after repair. No Git or uv required.
+Windows users can follow the [PowerShell walkthrough](https://github.com/kufeng76/compound-ops/blob/main/docs/quickstart.md).
 
 ```sh
-compoundops skill-install --host all
+compoundops demo
 ```
 
-In your project directory, ask your agent:
+**Optional fallback for v0.22.2** · Use Git, [uv](https://docs.astral.sh/uv/) and a POSIX shell
+in an empty directory. Use a fresh clone every time. The
+[Demo C script](https://github.com/kufeng76/compound-ops/blob/main/examples/image-search/demos/run-demo-c.sh)
+resets the example's state, logs, runs and knowledge. It simulates human review.
+Use a clean shell without shared experience libraries. Keep organization policies in force.
 
-> Help me onboard this project with compoundops
+```sh
+git clone --depth 1 --branch v0.22.2 https://github.com/kufeng76/compound-ops.git compound-ops-demo &&
+COMPOUNDOPS_HOME="$PWD/compound-ops-demo/.demo-home" COMPOUNDOPS= uv run --directory compound-ops-demo --isolated --locked sh examples/image-search/demos/run-demo-c.sh
+```
 
-The skill drafts `.ops/project-ops.yaml` around your existing test, deploy,
-and rollback scripts. Review the commands and targets before running them.
-For a CLI walkthrough, see the [ten-minute quickstart](docs/quickstart.md).
+Look for `deploy command failed (exit=1)`, `blocked as expected — exit 2`
+and finally `verified READY`. The original script logs each invocation in
+`examples/image-search/logs/deploy.log` and does not print a per-attempt counter.
+
+## Preview your project
+
+From your project root, preview
+file changes without reading your manifest, executing scripts or writing files.
+
+```sh
+compoundops init --detect --dry-run
+compoundops init --template compose --dry-run --json
+```
+
+Check the template commands against your own paths. Keep existing files.
+[Try both shapes in scratch directories](https://github.com/kufeng76/compound-ops/blob/main/docs/quickstart.md).
+
+On v0.22.2, inspect [scripts](https://github.com/kufeng76/compound-ops/blob/main/src/compoundops/manifest/templates/scripts.yaml)
+or [Compose](https://github.com/kufeng76/compound-ops/blob/main/src/compoundops/manifest/templates/compose.yaml)
+first. `init --detect` **writes files**. Try it only in a disposable copy.
+Review targets and commands before any workflow. Even a deploy plan can run
+read probes and write a local record.
+
+**Which repeat fault would you catch before the next deploy? Where did you get stuck?**
+Reply manually in [issue #1](https://github.com/kufeng76/compound-ops/issues/1)
+([adoption](https://github.com/kufeng76/compound-ops/labels/adoption)) about **any project**.
+One sentence is enough. The Compose 502/503 exercise is optional.
+Leave out logs, configuration, hostnames and credentials.
+
+**[Two tasks · 双语试用卡](https://github.com/kufeng76/compound-ops/blob/main/docs/trial.md)**
+
+1. Which evidence explains the blocked retry? 哪条证据说明部署为何被拦截？
+2. In the preview, which files would change? 仅预览时，哪些文件会变化？
+
+## Upgrading from 0.22.x
+
+Run `python -m pip install --upgrade cumulops`, update the skill through its
+original installation channel, then run `compoundops skill-check`.
+
+- Protected tests now require `compoundops test --approve` and a matching
+  single-use terminal approval. Setting `two_person_approval: true` protects
+  the environment and requires two distinct named reviewers.
+- Review existing preflight commands against the stricter [READ rules](https://github.com/kufeng76/compound-ops/blob/main/docs/security-model.md).
+  Check the target and script contents before approving. Anonymous approvals
+  are rejected. Even `init --force` refuses linked manifests.
+
+## Optional agent integration
+
+The **compound-ops** skill guides the agent. Install only for the hosts you use.
+See the [quickstart](https://github.com/kufeng76/compound-ops/blob/main/docs/quickstart.md) for setup and upgrades.
 
 ### Claude Code: install it as a plugin
 
@@ -121,9 +161,9 @@ to plan mode, so a bare command can never change production.
 experience (Markdown with YAML frontmatter, reviewed in git). A human promotes
 it with `experience verify`. From then on it is recalled before similar work,
 and if it carries a machine-runnable `preflight_checks` entry, that check runs
-before every deploy — a failing high-severity check blocks the deploy. An org
+when recalled. A failing high-severity check blocks apply by default. An org
 library lets one project's verified lessons protect another. Details:
-[docs/experience-loop.md](docs/experience-loop.md).
+[docs/experience-loop.md](https://github.com/kufeng76/compound-ops/blob/main/docs/experience-loop.md).
 
 **Host-agnostic.** The logic lives in the `compoundops` CLI; the skill is a
 thin policy layer in the open Agent Skills format, so Claude Code, Codex and
@@ -148,34 +188,29 @@ The numbers are small, and reported as they are.
 
 The largest measured gain is evidence: later diagnoses carried complete
 container-side output and no longer needed a login on the target machine.
-Case pages (Chinese): [docs/benchmarks/](docs/benchmarks/).
+[Case studies and evidence](https://github.com/kufeng76/compound-ops/tree/main/docs/benchmarks/).
 
 ## Status
 
 Windows operators can manage Linux over SSH and run local PowerShell projects.
 For Windows SSH targets, set `platform: windows` on the environment or host role.
-See [Windows setup and limitations](docs/architecture.md#windows-targets).
+See [Windows setup and limitations](https://github.com/kufeng76/compound-ops/blob/main/docs/architecture.md#windows-targets).
 
-Version 0.22.x, maintained by one person, with no external users yet —
-the projects behind the numbers above are ones I work with. Issues
+Version 0.23.x, maintained by one person, with no independent usage confirmed yet.
+The projects above are maintained by the author. Issues
 get a first reply within about 48 hours; there is no SLA.
-[ROADMAP.md](ROADMAP.md) lists what is planned and how to vote on it;
-[CONTRIBUTING.md](CONTRIBUTING.md) says how to pitch in.
-
-Tried it on a real project? [Share your result in issue #1](https://github.com/kufeng76/compound-ops/issues/1)
-under [`adoption`](https://github.com/kufeng76/compound-ops/labels/adoption).
-A project type, a command, and what worked or got in the way are enough.
-Leave out logs, hostnames, and credentials.
+[ROADMAP.md](https://github.com/kufeng76/compound-ops/blob/main/ROADMAP.md) lists what is planned and how to vote on it;
+[CONTRIBUTING.md](https://github.com/kufeng76/compound-ops/blob/main/CONTRIBUTING.md) says how to pitch in.
 
 ## Documentation
 
-- [Ten-minute quickstart](docs/quickstart.md) — install to first health check
-- [Architecture](docs/architecture.md) — layering, module map, run records
-- [Security model](docs/security-model.md) — modes, approval gates, redaction
-- [Experience loop](docs/experience-loop.md) — the operational-memory design
-- [中文文档](docs/quickstart-zh.md)：[十分钟上手](docs/quickstart-zh.md) ·
-  [使用与操作手册](docs/manual-zh.md) · [团队推广 checklist](docs/adoption-checklist-zh.md) ·
-  [标杆案例](docs/benchmark-case-template-zh.md)
+- [Ten-minute quickstart](https://github.com/kufeng76/compound-ops/blob/main/docs/quickstart.md) — repeat a failure and review your setup
+- [Architecture](https://github.com/kufeng76/compound-ops/blob/main/docs/architecture.md) — layering, module map, run records
+- [Security model](https://github.com/kufeng76/compound-ops/blob/main/docs/security-model.md) — modes, approval gates, redaction
+- [Experience loop](https://github.com/kufeng76/compound-ops/blob/main/docs/experience-loop.md) — the operational-memory design
+- [中文文档](https://github.com/kufeng76/compound-ops/blob/main/docs/quickstart-zh.md)：[十分钟上手](https://github.com/kufeng76/compound-ops/blob/main/docs/quickstart-zh.md) ·
+  [使用与操作手册](https://github.com/kufeng76/compound-ops/blob/main/docs/manual-zh.md) · [团队推广 checklist](https://github.com/kufeng76/compound-ops/blob/main/docs/adoption-checklist-zh.md) ·
+  [标杆案例](https://github.com/kufeng76/compound-ops/blob/main/docs/benchmark-case-template-zh.md)
 
 Manifest templates for common shapes ship with the CLI: `compose`, `scripts`,
 `web-service`, `platform-cli` (PaaS or in-house ops platforms), `ibmc` (OS
@@ -184,18 +219,16 @@ provisioning over Huawei BMC), `mysql`, `postgres` and `ai-service` — see
 
 ## Feedback
 
-Problems and improvement ideas about compoundops itself can be filed to the
-project's issue tracker — by a human or automatically by the agent skill:
+For trials use the manual link above. For tool bugs, `compoundops feedback`
+can **post immediately** to the configured tracker with a token. Review
+the destination and content first. The current skill asks permission before
+sending. Older copies may submit automatically.
 
-```bash
-compoundops feedback --title "deploy plan output lacks image digest" \
-                     --body "..." --kind suggestion
-```
-
-The command deduplicates by exact open-issue title (a match adds a +1 comment
-instead of a new issue), appends an environment footer (version, OS, project)
-and redacts known token shapes. On failure (offline, missing token) the draft
-is saved under `~/.compoundops/feedback/outbox/` and the command still exits 0.
+The CLI includes your text, CLI and Python versions, OS, project directory name,
+timestamp and any supplied command or run ID. Exact open-title matches get a
+comment. Known secrets are redacted on a best-effort basis. Missing credentials
+or a failed submission normally leave a draft under
+`~/.compoundops/feedback/outbox/` with exit 0. Check the reported outcome.
 
 Feedback files GitHub issues by default (`kufeng76/compound-ops`) and needs a
 token with Issues read/write on that repo: `export
@@ -205,7 +238,7 @@ borrowing that login instead: `use_gh: true`. GitLab trackers stay supported
 via `provider: gitlab`.
 
 Found a security problem? Please report it privately — see
-[SECURITY.md](SECURITY.md).
+[SECURITY.md](https://github.com/kufeng76/compound-ops/blob/main/SECURITY.md).
 
 ## Principles
 
@@ -218,8 +251,9 @@ Found a security problem? Please report it privately — see
 7. Prefer existing project automation over inventing new automation.
 8. Small and embeddable: a manifest, a CLI, a skill — never a platform.
 
+Check [good first issue](https://github.com/kufeng76/compound-ops/labels/good%20first%20issue) for small tasks when available.
 Development setup, test expectations and the pull-request flow are in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](https://github.com/kufeng76/compound-ops/blob/main/CONTRIBUTING.md).
 
 ## Repository layout
 
@@ -233,4 +267,4 @@ Development setup, test expectations and the pull-request flow are in
 
 ## License
 
-Apache-2.0 — see [LICENSE](LICENSE).
+Apache-2.0 — see [LICENSE](https://github.com/kufeng76/compound-ops/blob/main/LICENSE).

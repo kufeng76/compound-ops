@@ -139,3 +139,45 @@ def test_remote_posix_missing_cwd_stops_entire_command(tmp_path):
         command = ssh.build_argv(spec, "echo bad; echo worse", env=env)[-1]
         proc = subprocess.run(["sh", "-c", command], capture_output=True)
         assert proc.returncode != 0 and not proc.stdout
+
+
+def test_first_visit_redirected_output_and_preview(tmp_path):
+    import json
+    from pathlib import Path
+    project = tmp_path / "Windows smoke [3]"
+    project.mkdir()
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "USERPROFILE": str(tmp_path),
+           "HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(tmp_path / "profile"),
+           "CLAUDE_CODE_PLUGIN_CACHE_DIR": str(tmp_path / "plugins"),
+           "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+
+    def invoke(*args, expected=0):
+        proc = subprocess.run([sys.executable, "-m", "compoundops", *args], cwd=project,
+                              env=env, capture_output=True, timeout=20)
+        assert proc.returncode == expected, proc.stderr
+        return proc.stdout
+
+    if sys.platform == "win32":
+        invoke("demo", expected=3)
+    assert json.loads(invoke("init", "--detect", "--dry-run", "--json"))["dry_run"]
+    assert b"no installed skill copies" in invoke("skill-check")
+    assert b"installed compound-ops" in invoke("skill-install", "--host", "cursor")
+    assert json.loads(invoke("skill-check", "--json"))["data"]["overall"] == "ok"
+    assert not list(project.iterdir())
+
+
+def test_approval_guard_and_replacement_in_operator_directory(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from compoundops.run.approvals import ApprovalLedger, ledger_path
+
+    ledger = ApprovalLedger(ledger_path(tmp_path / "工作区 [3]"))
+    now = datetime.now(timezone.utc)
+    row = {"digest": "example", "task": "test", "env": "sample", "via": "tty",
+           "actor": "fixture", "consumed": False, "at": now.isoformat(),
+           "expires_at": (now + timedelta(minutes=1)).isoformat()}
+    ledger.append(row)
+    with recorder.exclusive_guard(ledger.path.parent / ".ledger.guard"):
+        with pytest.raises(recorder.RunLockBlocked):
+            ledger.consume([row])
+    assert ledger.consume([row])
+    assert not ledger.consume([row])

@@ -1,112 +1,54 @@
-# CompoundOps in ten minutes
+# Catch a repeat failure before your deploy script runs
 
-Goal: **install → first health check → generate a manifest for your own
-project**. Everything below runs against the example project's simulated
-environment: local files only, safe to repeat. One step applies a simulated
-deployment, which writes state inside the bundled example and nowhere else.
+Keep your scripts. Two services start, then a missing runtime stops the third.
+A teammate reviews the evidence and adds a high-severity check. On recall,
+a failed check blocks the retry by default. Zero new deploy script calls.
+Repair the runtime and all three services reach READY.
 
-| Step | Time |
-|---|---|
-| 1 Install the CLI + skill | ~2 min |
-| 2 Health-check the example project | ~5 min |
-| 3 Generate a manifest for *your* project | ~3 min |
+## 1. Reproduce the fault
 
-## 0. Prerequisites
+Install CumulOps in a Python 3.10+ virtual environment. The command is
+compoundops. No model, key or skill required. On Windows see PowerShell below.
 
-- Python ≥ 3.10 (`python3 --version`)
-- Claude Code installed (desktop or CLI); Codex and Cursor work too — the
-  skill follows the open Agent Skills format
-- Network access to PyPI and GitHub
-
-## 1. Install (~2 min)
-
-**Install the CLI** from PyPI:
+**Install v0.23.0**. Add `--upgrade` if you already have an older version.
+Check the version before running the demo.
 
 ```bash
-pip install cumulops
+python -m pip install cumulops
 ```
-
-Verify (when running from a source checkout instead, point `COMPOUNDOPS` at
-that checkout's interpreter; a pip-installed user keeps the default):
 
 ```bash
 COMPOUNDOPS="${COMPOUNDOPS:-compoundops}"
+$COMPOUNDOPS --version
 $COMPOUNDOPS --help
+$COMPOUNDOPS init --help
 ```
 
-**Install the skill** so your agent can drive the CLI in natural language —
-one package serves Claude Code, Codex and Cursor:
+**Isolated POSIX demo**. Run this anywhere. The temporary project simulates
+review and cleans itself up. Look for `delta=0` on recurrence and `delta=1`
+after repair. Continue at section 2 without cloning anything.
 
 ```bash
-# both user-level locations at once (~/.claude/skills + ~/.agents/skills)
-compoundops skill-install --host all
+$COMPOUNDOPS demo
 ```
 
-The recommended way to roll it out to a team is **through the project repo**:
-run this once in the project root and commit — whoever clones gets the skill,
-whatever tool they use:
+**Optional fallback for v0.22.2** needs Git, a POSIX shell and python3. Use a fresh clone
+in an empty directory and a clean shell without shared experiences. The script resets sample state, logs, runs and knowledge,
+and simulates human review.
 
 ```bash
-# run inside your project; commit the .agents/skills and .claude/skills dirs
-compoundops skill-install --project
-```
-
-**Claude Code only: install it as a plugin instead.** The same skill is
-published as a plugin from this repository, so Claude Code can keep it up to
-date:
-
-```text
-/plugin marketplace add kufeng76/compound-ops
-/plugin install compound-ops@compound-ops
-```
-
-Either route works. `skill-install` also serves Codex and Cursor; the plugin
-route is Claude Code-specific.
-
-Then say to your agent:
-
-> Use $compound-ops to check this project's dev environment
-
-### Upgrading
-
-A release only ever adds a new tag. Upgrade the CLI first, then reinstall the
-skill:
-
-```bash
-pip install --upgrade cumulops
+git clone --depth 1 --branch v0.22.2 https://github.com/kufeng76/compound-ops.git compound-ops && cd compound-ops
 ```
 
 ```bash
-compoundops --version && compoundops skill-install --host all
+COMPOUNDOPS_HOME="$PWD/.demo-home" sh examples/image-search/demos/run-demo-c.sh
 ```
 
-Project-level skill copies (the ones `--project` committed) are refreshed by
-the project's maintainer, who re-runs `compoundops skill-install --project`
-and commits.
+Expect a failed deploy, then `EXP-0001` and `blocked as expected — exit 2`,
+then `verified READY`. Candidates alone cannot block.
+[Sample check and evidence](benchmarks/README.md).
 
-Finally confirm both sides agree (`overall: ok`; the command itself always
-exits 0 — drift is a hint, not an error):
-
-```bash
-$COMPOUNDOPS skill-check
-```
-
-If you installed the skill as a Claude Code plugin, Claude Code manages its
-updates instead of `skill-install`: bring it to the new version with
-`claude plugin update compound-ops@compound-ops`. `skill-check` inspects that
-copy as well (marked `[claude code plugin]`) and, when it drifts, prints the
-`claude plugin` command that fixes it — `skill-install` would only add a
-duplicate copy.
-
-## 2. Health-check the example project (~5 min)
-
-The example is a simulated "search-by-image" stack (api / vector-search /
-nginx + mysql-redis-kafka). All state lives in local files, so it is safe to
-run as often as you like. Get a copy of the repo:
-
-```bash
-git clone https://github.com/kufeng76/compound-ops.git compound-ops && cd compound-ops
-```
+### Optional three-service health check in that fresh clone only
 
 ```bash
 cd examples/image-search
@@ -119,15 +61,15 @@ installed):
 sh scripts/provision.sh
 ```
 
-Start the simulated services. `deploy` plans by default and only shows the
-command it would run; `--mode apply` executes it. Here that command is the
+Start the simulated services. `deploy` plans by default and can run read-only checks.
+`--mode apply` executes the deploy script. Here that command is the
 example's own `scripts/deploy.sh`, whose whole effect is to write marker
 files under `state/` and `logs/` in the bundled example. This step is for
 the example only: do not run `deploy --mode apply` on your own project as
 part of this walkthrough.
 
 ```bash
-$COMPOUNDOPS deploy --env test --mode apply
+COMPOUNDOPS_HOME="$PWD/../../.demo-home" $COMPOUNDOPS deploy --env test --mode apply
 ```
 
 Inspect the environment — what runs on this "machine" and whether the
@@ -180,68 +122,147 @@ run:
 $COMPOUNDOPS rollback --env test
 ```
 
-Custom tasks — project-specific jobs such as building an index — are declared
-in the manifest and run through `run`, with the same gates and run records:
+
+## 2. Preview your project
+
+Check `compoundops init --help`
+for `--dry-run`. In your own directory run `compoundops init --detect --dry-run`
+(optionally add `--json`). It checks filenames. Keep existing manifests and
+review all placeholder commands, probes and targets. Each independent exercise
+below creates and validates files only in a new scratch directory.
+
+### Existing scripts
+
+The scripts template maps `test.command`, `deploy.command` and `rollback.command`
+to their respective `./scripts/*.sh` files. A test or deploy filename suffices
+for detection. Check paths and arguments and remove missing actions.
 
 ```bash
-# skip-in-doc-test: custom tasks depend on the project's manifest
-# once the project declares `tasks: build-index` in .ops/project-ops.yaml:
-$COMPOUNDOPS run build-index --env test --mode apply
+(
+  set -e
+  sample=$(mktemp -d)
+  cd "$sample"
+  mkdir scripts
+  touch scripts/test.sh scripts/deploy.sh scripts/rollback.sh
+  compoundops init --template scripts --dry-run
+  compoundops init --detect
+  compoundops validate
+)
 ```
 
-## 3. Generate a manifest for *your* project (~3 min)
+### Compose
 
-The manifest (`.ops/project-ops.yaml`) is the only way CompoundOps knows a
-project. The easiest path is to tell Claude Code:
-
-> Help me onboard this project with compoundops
-
-The skill detects the project kind, asks about environments / services /
-health checks / existing scripts, then validates until it passes. The manual
-equivalent:
+No Docker needed. A running container says little about HTTP readiness.
+Check the real API health URL, route, port and response. A 502/503 is a separate
+optional investigation. Replace sample Compose actions with your existing
+wrappers where applicable.
 
 ```bash
-cd ../..
-mkdir my-app && cd my-app
-cp -r ../examples/image-search/scripts .   # stand-in for your project's own scripts/
+(
+  set -e
+  sample=$(mktemp -d)
+  cd "$sample"
+  printf 'services: {}\n' > compose.yaml
+  compoundops init --template compose --dry-run
+  compoundops init --detect
+  compoundops validate
+)
 ```
 
-```bash
-$COMPOUNDOPS init --detect
-```
-
-`--detect` recommends a template from what it finds (docker-compose.yml,
-scripts/, …); you can also choose one explicitly with
-`--template compose|scripts|web-service|platform-cli|ibmc|mysql|postgres|ai-service|empty`.
-Edit `.ops/project-ops.yaml` with your real environments, services and
-scripts, then validate:
+**Older v0.22.2** has no preview. Read [scripts](../src/compoundops/manifest/templates/scripts.yaml)
+or [compose](../src/compoundops/manifest/templates/compose.yaml).
+Only if you completed the optional health check and are still in the example
+directory, practice writing a manifest in a fresh copy.
 
 ```bash
+cd ../.. && mkdir my-app && cd my-app &&
+cp -r ../examples/image-search/scripts . &&
+$COMPOUNDOPS init --detect &&
 $COMPOUNDOPS validate
 ```
 
-Once it passes, do a read-only smoke test (on the real project):
+For your project, scaffold only in a copy you choose. Edit and run
+`compoundops validate`. Only after reviewing targets and commands, consider
+`compoundops inspect --env dev` or `compoundops deploy --env test`. Even a
+default deploy plan can run read probes and write records.
+
+## 3. Optional agent setup
+
+The plugin supplies the `compound-ops` skill only. Install the CLI separately.
+Installation replaces the target copy. Choose `compoundops skill-install --host codex`,
+`compoundops skill-install --host claude` or `compoundops skill-install --host cursor`.
+Claude Code installation and `skill-check` use
+`$CLAUDE_CONFIG_DIR/skills` when configured, otherwise `~/.claude/skills`.
+Project installs still use the project directories.
+To inspect files only, use `--target DIR` with a new scratch directory.
+
+> Preview the template, proposed and preserved files and script mappings.
+> No writes, connections or project scripts. If the CLI lacks preview support,
+> explain the limitation and stop.
+
+**Install the skill** so your agent can drive the CLI in natural language —
+one package serves Claude Code, Codex and Cursor:
 
 ```bash
-# skip-in-doc-test: needs the real project's environment
-$COMPOUNDOPS inspect --env dev
+# both user-level locations at once (Claude profile + ~/.agents/skills)
+compoundops skill-install --host all
 ```
 
-The onboarding rule: **reuse the test / deploy / rollback scripts the project
-already has; never invent new automation.**
-
-## Bonus: watch a repeat incident get blocked
-
-Demo C is the whole idea in one script — once an incident has been captured
-as an experience, the next similar deploy is blocked *before* anything runs:
+The recommended way to roll it out to a team is **through the project repo**:
+run this once in the project root and commit — whoever clones gets the skill,
+whatever tool they use:
 
 ```bash
-cd ../examples/image-search && sh demos/run-demo-c.sh
+# run inside your project; commit the .agents/skills and .claude/skills dirs
+compoundops skill-install --project
 ```
 
-It needs only a POSIX shell, `python3` and compoundops itself. When
-`compoundops` is not on your PATH (pip `--user` and venv installs often are
-not), the script falls back to `python3 -m compoundops`.
+**Claude Code only: install it as a plugin instead.** The same skill is
+published as a plugin from this repository, so Claude Code can keep it up to
+date:
+
+```text
+/plugin marketplace add kufeng76/compound-ops
+/plugin install compound-ops@compound-ops
+```
+
+Either route works. `skill-install` also serves Codex and Cursor; the plugin
+route is Claude Code-specific.
+
+Use the updated skill and CLI for previews. Older skills may scaffold or
+submit feedback automatically. Use the [Two tasks · 双语试用卡](trial.md) for voluntary
+manual feedback. Review targets and commands before requesting inspection.
+
+### Upgrading
+
+A release only ever adds a new tag. Upgrade the CLI first, then reinstall the
+skill:
+
+```bash
+pip install --upgrade cumulops
+```
+
+```bash
+compoundops --version && compoundops skill-install --host all
+```
+
+Project-level skill copies (the ones `--project` committed) are refreshed by
+the project's maintainer, who re-runs `compoundops skill-install --project`
+and commits.
+
+Finally confirm both sides agree (`overall: ok`; the command itself always
+exits 0 — drift is a hint, not an error):
+
+```bash
+$COMPOUNDOPS skill-check
+```
+
+If you installed the skill as a Claude Code plugin, Claude Code manages its
+updates instead of `skill-install`: bring it to the new version with
+`claude plugin update compound-ops@compound-ops`. `skill-check` inspects that
+copy as well (marked `[claude code plugin]`) and, when it drifts, prints the
+`claude plugin` command that fixes it — `skill-install` would only add a
+duplicate copy.
 
 ## Deploying to a PaaS or an in-house ops platform?
 

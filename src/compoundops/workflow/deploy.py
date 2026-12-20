@@ -9,11 +9,13 @@ high-severity verified experience blocks APPLY unless --accept-risks.
 
 from __future__ import annotations
 
+from compoundops.executor.guarded import GuardedExecutor
+from compoundops.models.experience import Experience
 from compoundops.health.checker import check_health
 from compoundops.health.probes import log_tail
 from compoundops.models.manifest import service_scope, target_platform
 from compoundops.models.run import RunStatus, RunStep
-from compoundops.safety.policy import check_approval, check_workflow
+from compoundops.safety.policy import SafetyMode, check_workflow
 from compoundops.run.approvals import plan_digest
 from compoundops.workflow.base import (
     WorkflowContext, WorkflowResult, full_evidence_text,
@@ -34,7 +36,8 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     env = ctx.env
 
     # Recall: what do we already know about deploying this project?
-    verified_ids, known_risks, candidate_exps = _recall(ctx)
+    verified, known_risks, candidate_exps = _recall(ctx)
+    verified_ids = [exp.id for exp in verified]
     recalled_ids = verified_ids + [c["id"] for c in candidate_exps]
     ctx.recorder.add_step(RunStep(
         "recall", "successful",
@@ -55,7 +58,7 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     ))
 
     # Preflight: run experience-derived checks (must exit 0)
-    preflight, blocking = _preflight(ctx, verified_ids)
+    preflight, blocking = _preflight(ctx, verified)
     failing = [p for p in preflight if p["status"] == "FAIL"]
     ctx.recorder.add_step(RunStep(
         "preflight",
@@ -69,7 +72,7 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
         "protected": env.protected,
         "approval_digest": plan_digest(ctx.manifest.project.name,
                                        ctx.env_name, "deploy", action.command),
-        "approval_required": env.protected and ctx.mode.value == "apply",
+        "approval_required": env.protected,
         "commands": [{"step": "deploy", "command": action.command,
                       "timeout": action.timeout, "cwd": ctx.action_cwd}],
         "rollback": {"command": ctx.manifest.rollback.command}
@@ -237,8 +240,8 @@ def _candidate_lines(candidate_exps: list[dict]) -> list[str]:
     return lines
 
 
-def _recall(ctx: WorkflowContext) -> tuple[list[str], list[dict], list[dict]]:
-    """(verified_ids, known_risks, candidate_entries) for a deploy.
+def _recall(ctx: WorkflowContext) -> tuple[list[Experience], list[dict], list[dict]]:
+    """(verified_experiences, known_risks, candidate_entries) for a deploy.
 
     Candidates are display-only: surfaced in plan/human output and the run
     record, never run as preflight checks, never blocking — unreviewed
@@ -248,42 +251,42 @@ def _recall(ctx: WorkflowContext) -> tuple[list[str], list[dict], list[dict]]:
     from compoundops.experience.store import ExperienceStore
 
     store = ExperienceStore.load(ctx.manifest.root)
-    hits = recall(store, RecallQuery(
-        task="deploy",
-        components=list(ctx.manifest.services),
-        environment=ctx.env_name,
-    ), include_candidates=True)
-    verified = [h for h in hits if h.trust == "verified"]
-    candidates = [h for h in hits if h.trust == "candidate"]
-    ids = [h.experience.id for h in verified]
+    query = RecallQuery(task="deploy", components=list(ctx.manifest.services),
+                        environment=ctx.env_name)
+    # The display ranking must not evict a trusted check. Keep the very objects
+    # we ranked, so reusing an ID on disk cannot swap a command after recall.
+    verified = [h.experience for h in recall(store, query)]
+    candidates = [h.experience for h in recall(store, query, include_candidates=True)
+                  if h.trust == "candidate"]
     risks = [{
-        "id": h.experience.id,
-        "title": h.experience.title,
-        "severity": h.experience.severity,
-        "prevention": h.experience.prevention,
-        "source_run": h.experience.source_run,
-        "path": str(h.experience.path) if h.experience.path else None,
-    } for h in verified]
-    candidate_entries = [{"id": h.experience.id, "title": h.experience.title}
-                         for h in candidates]
-    return ids, risks, candidate_entries
+        "id": exp.id,
+        "title": exp.title,
+        "severity": exp.severity,
+        "prevention": exp.prevention,
+        "source_run": exp.source_run,
+        "path": str(exp.path) if exp.path else None,
+    } for exp in verified]
+    return verified, risks, [{"id": exp.id, "title": exp.title} for exp in candidates]
 
 
-def _preflight(ctx: WorkflowContext, verified_ids: list[str]) -> tuple[list[dict], list[dict]]:
-    """Run recalled VERIFIED experiences' preflight checks. Returns (results, blocking)."""
-    from compoundops.experience.store import ExperienceStore
-
-    store = ExperienceStore.load(ctx.manifest.root)
+def _preflight(ctx: WorkflowContext, verified: list[Experience]) -> tuple[list[dict], list[dict]]:
+    """Experience checks run before approval, always with READ permissions."""
+    executor = ctx.executor
+    if isinstance(executor, GuardedExecutor):
+        executor = executor.for_read()
+    else:
+        executor = GuardedExecutor(executor, SafetyMode.read,
+                                   extra_allowed=ctx.manifest.read_only_commands,
+                                   platform=target_platform(ctx.env))
     results: list[dict] = []
     blocking: list[dict] = []
-    for exp_id in verified_ids:
-        exp = store.get(exp_id)
-        if exp is None:
+    for exp in verified:
+        if exp.status != "verified":
             continue
         for pc in exp.preflight_checks:
-            result = ctx.executor.run(pc.check, timeout=60)
+            result = executor.run(pc.check, timeout=60)
             entry = {
-                "experience": exp_id,
+                "experience": exp.id,
                 "check": pc.check,
                 "note": pc.note,
                 "status": "PASS" if result.ok else "FAIL",

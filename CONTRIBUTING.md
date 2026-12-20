@@ -88,8 +88,10 @@ wheel smoke test.
   (tests enforce it) and updates the version mentioned in the quickstarts and
   the manual.
 - Pushing a tag runs the `release` workflow: it builds the sdist and wheel,
-  tests the wheel on every supported Python, publishes to PyPI through trusted
-  publishing and cuts the GitHub Release.
+  runs the same CI checks as a branch push, and tests the built wheel on
+  supported Python versions, including a Windows 3.13 job. Publishing requires
+  both CI and artifact verification to pass. The pypi environment controls
+  trusted publishing and creation of the GitHub Release.
 
 ## Security
 

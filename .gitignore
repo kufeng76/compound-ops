@@ -16,6 +16,8 @@ htmlcov/
 
 # CompoundOps transient state (run records are evidence, but not source)
 **/.ops/runs/
+# Terminal approvals are single-use and belong to this checkout only.
+**/.ops/approvals/
 
 # Simulated image-search example: runtime state, logs, demo-generated knowledge
 examples/image-search/state/

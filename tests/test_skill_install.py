@@ -42,6 +42,8 @@ def test_skill_install_json(tmp_path, capsys):
 
 def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     return tmp_path
 
 
@@ -146,3 +148,51 @@ def test_install_writes_version_marker_all_modes(tmp_path, monkeypatch):
     ]
     for d in copies:
         assert (d / "VERSION").read_text() == __version__ + "\n"
+
+
+def test_skill_requires_consent_before_feedback():
+    from importlib.resources import files
+    skill = files("compoundops.skill").joinpath("SKILL.md").read_text(encoding="utf-8")
+    assert "file it upstream automatically" not in skill
+    assert "explicit permission to send" in skill
+    assert "directory name" in skill
+
+
+def test_installed_skill_requires_compatible_cli_for_protected_tests(tmp_path):
+    from compoundops.cli.main import main
+    assert main(["skill-install", "--target", str(tmp_path)]) == 0
+    skill = tmp_path / "compound-ops"
+    guide = (skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "compoundops test --help" in guide and "If unavailable, stop" in guide
+    safety = (skill / "references/safety.md").read_text(encoding="utf-8")
+    assert "two_person_approval" in safety and "ledger" in safety
+    workflows = (skill / "references/workflows.md").read_text(encoding="utf-8")
+    assert "--approve" in next(line for line in workflows.splitlines() if line.startswith("| test |"))
+
+
+def test_claude_config_override_matches_host_and_check(tmp_path, monkeypatch, capsys):
+    import json
+
+    home = _home(tmp_path, monkeypatch)
+    config = home / "separate Claude profile"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.delenv("CLAUDE_CODE_PLUGIN_CACHE_DIR", raising=False)
+    default = home / ".claude/skills/compound-ops"
+    default.mkdir(parents=True)
+    (default / "VERSION").write_text("keep")
+    project = home / "project"
+    project.mkdir()
+    for host in ("claude", "all"):
+        assert main(["skill-install", "--host", host, "--json"]) == 0
+        payload = json.loads(capsys.readouterr().out)
+        expected = config / "skills/compound-ops"
+        assert Path(payload["targets"][0]["target"]) == expected
+        assert (expected / "SKILL.md").is_file()
+        assert (default / "VERSION").read_text() == "keep"
+        assert main(["skill-check", "--project-dir", str(project), "--json"]) == 0
+        checked = json.loads(capsys.readouterr().out)["data"]
+        assert checked["overall"] == "ok"
+        assert {Path(row["path"]) for row in checked["locations"]} == {
+            Path(row["target"]) for row in payload["targets"]}
+    assert main(["skill-install", "--project", str(project)]) == 0
+    assert (project / ".claude/skills/compound-ops/SKILL.md").is_file()

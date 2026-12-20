@@ -188,7 +188,8 @@ def _parse_environments(raw: object, errors: list[str]) -> dict[str, Environment
                 f"(expected one of {sorted(ENV_TYPES)})"
             )
             etype = "local"
-        protected = bool(body.get("protected", False)) or name in PROTECTED_NAMES
+        two_person = bool(body.get("two_person_approval", False))
+        protected = two_person or bool(body.get("protected", False)) or name in PROTECTED_NAMES
         hosts_raw = body.get("hosts") or {}
         hosts: dict[str, HostSpec] = {}
         if isinstance(hosts_raw, dict):
@@ -243,7 +244,7 @@ def _parse_environments(raw: object, errors: list[str]) -> dict[str, Environment
                 f"environments.{name}", body, "multiplex", errors),
             password_env=_parse_password_env(
                 f"environments.{name}", body, errors, etype),
-            two_person_approval=bool(body.get("two_person_approval", False)),
+            two_person_approval=two_person,
         )
         if etype == "local":
             native = target_platform(envs[name])

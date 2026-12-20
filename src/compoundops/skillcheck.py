@@ -162,14 +162,24 @@ def check_location(path: Path, pkg: dict[str, str] | None = None,
     return {"status": "modified", **base, "remedy": remedy_for(path, "user")}
 
 
+def claude_config_dir() -> Path:
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(config) if config else Path.home() / ".claude"
+
+
+def user_skills_dir(host: str) -> Path:
+    if host == "claude":
+        return claude_config_dir() / "skills"
+    return Path.home().joinpath(*SKILL_HOST_DIRS[host])
+
+
 def claude_plugins_dir() -> Path:
     """Claude Code's plugins root: $CLAUDE_CODE_PLUGIN_CACHE_DIR when set,
     else `plugins/` under its config dir ($CLAUDE_CONFIG_DIR, else ~/.claude)."""
     override = os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR")
     if override:
         return Path(override)
-    config = os.environ.get("CLAUDE_CONFIG_DIR")
-    return (Path(config) if config else Path.home() / ".claude") / "plugins"
+    return claude_config_dir() / "plugins"
 
 
 def _registry_installs(registry: object) -> list[dict]:
@@ -214,7 +224,6 @@ def discover_locations(project_dir: Path) -> list[tuple[str, Path]]:
     the project's .claude/.agents skill dirs, and the copy Claude Code
     installed as the compound-ops plugin. A copy reachable both ways
     (project dir == HOME) is listed once."""
-    home = Path.home()
     found: list[tuple[str, Path]] = []
     seen: set[Path] = set()
 
@@ -224,8 +233,8 @@ def discover_locations(project_dir: Path) -> list[tuple[str, Path]]:
             seen.add(resolved)
             found.append((kind, p))
 
-    for a, b in SKILL_HOST_DIRS.values():
-        _add("user", home / a / b / "compound-ops")
+    for host in SKILL_HOST_DIRS:
+        _add("user", user_skills_dir(host) / "compound-ops")
     proj = Path(project_dir)
     for a, b in ((".claude", "skills"), (".agents", "skills")):
         _add("project", proj / a / b / "compound-ops")

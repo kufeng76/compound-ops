@@ -116,3 +116,11 @@ def test_license_metadata():
     assert "Version 2.0, January 2004" in license_text
     pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
     assert 'license = { text = "Apache-2.0" }' in pyproject
+
+
+@pytest.mark.skipif(not IN_GIT_CHECKOUT, reason="needs the checkout ignore rules")
+def test_live_approval_records_stay_local():
+    for folder in (".ops/approvals", "sample/.ops/approvals"):
+        for name in ("ledger.jsonl", ".ledger.guard"):
+            subprocess.run(["git", "check-ignore", "--no-index", "-q", f"{folder}/{name}"],
+                           check=True, cwd=REPO)

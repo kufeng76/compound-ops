@@ -204,3 +204,55 @@ class TestVersionCapture:
         assert result.exit_code == 0
         data = yaml.safe_load((ctx.recorder.run_dir / "run.yaml").read_text())
         assert not any(s["name"] == "version" for s in data["steps"])
+
+
+def test_reviewed_experience_never_approves_production(tmp_project):
+    seed_experience(tmp_project, CANN_EXP)
+    ex = FakeExecutor()
+    ctx = make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex,
+                   env_name="prod", approve=True)
+    result = run_deploy(ctx)
+    assert result.exit_code == 2 and "compoundops approve" in result.human_text()
+    assert any("CANN_HOME" in c.command for c in ex.calls)
+    assert not any("deploy.sh" in c.command for c in ex.calls)
+
+
+def test_no_block_without_match_or_executable_check(tmp_project):
+    seed_experience(tmp_project, CANN_EXP.replace("task: deploy", "task: diagnose")
+                    .replace("[vector-search]", "[unrelated]"))
+    seed_experience(tmp_project, CANN_EXP.replace("EXP-0001", "EXP-0002")
+                    .split("preflight_checks:")[0] + "status: verified\nverified_at: 2026-09-19\n")
+    ex = FakeExecutor(policy=lambda c: 1 if "CANN_HOME" in c else 0)
+    result = run_deploy(make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex))
+    assert result.exit_code == 0 and result.payload["preflight"] == []
+    assert not any("CANN_HOME" in c.command for c in ex.calls)
+
+
+def test_unreviewed_hits_do_not_displace_verified_preflight(tmp_project):
+    for n in range(1, 6):
+        seed_experience(tmp_project, CANN_EXP.replace("EXP-0001", f"EXP-{n:04}")
+                        .replace("status: verified", "status: candidate")
+                        .replace("verified_at: 2026-09-19\n", ""))
+    seed_experience(tmp_project, CANN_EXP.replace("EXP-0001", "EXP-0006"))
+    ex = FakeExecutor(policy=lambda c: 1 if "CANN_HOME" in c else 0)
+    result = run_deploy(make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex))
+    assert result.exit_code == 2
+    assert [p["experience"] for p in result.payload["preflight"]] == ["EXP-0006"]
+    assert not any("deploy.sh" in c.command for c in ex.calls)
+
+
+def test_preflight_uses_verified_snapshot_even_if_store_changes(tmp_project):
+    seed_experience(tmp_project, CANN_EXP)
+
+    def change_during_inspection(command):
+        if command == "mysqladmin ping":
+            seed_experience(tmp_project, CANN_EXP.replace("status: verified", "status: candidate")
+                            .replace("verified_at: 2026-09-19\n", "")
+                            .replace('test -n "$CANN_HOME"', 'echo candidate'))
+        return 1 if "CANN_HOME" in command else 0
+
+    ex = FakeExecutor(policy=change_during_inspection)
+    result = run_deploy(make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex))
+    assert not any(c.command == "echo candidate" for c in ex.calls)
+    assert result.exit_code == 2
+    assert result.payload["preflight"][0]["check"] == 'test -n "$CANN_HOME"'

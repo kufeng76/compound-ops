@@ -1,6 +1,6 @@
 # CompoundOps 使用与操作手册
 
-> **版本声明**：本手册对应 CompoundOps **v0.22.2**。本手册命令与行为以仓库源码为准，用 `compoundops --version` 核对本地版本。
+> **版本声明**：本手册对应 CompoundOps **v0.23.0**。本手册命令与行为以仓库源码为准，用 `compoundops --version` 核对本地版本。
 
 **贡献者约定**
 
@@ -15,14 +15,14 @@
 - [4. 自定义任务与运行历史（run / runs）](#4-自定义任务与运行历史run--runs)
 - [5. 经验库：召回与人工审核（recall / learn / experience）](#5-经验库召回与人工审核recall--learn--experience)
 - [6. manifest 字段参考（.ops/project-ops.yaml）](#6-manifest-字段参考opsproject-opsyaml)
-- [7. 辅助命令（init / validate / skill-install / skill-check / feedback）](#7-辅助命令init--validate--skill-install--skill-check--feedback)
+- [7. 辅助命令（demo / init / validate / skill-install / skill-check / feedback）](#7-辅助命令demo--init--validate--skill-install--skill-check--feedback)
 - [8. 排错 FAQ](#8-排错-faq)
 
 ## 1. 总览与约定
 
 ### 手册用法
 
-本手册对应 CompoundOps **v0.22.2**。命令与行为以仓库源码为准；拿不准时用 `$COMPOUNDOPS --version` 核对本地版本。
+本手册对应 CompoundOps **v0.23.0**。命令与行为以仓库源码为准；拿不准时用 `$COMPOUNDOPS --version` 核对本地版本。
 
 手册中的 `$COMPOUNDOPS` 是调用占位符：已把 `compoundops` 装上 PATH 的读者可直接把它替换为 `compoundops`。除非另有说明，示例命令都假设当前目录（cwd）在目标项目的根目录——本手册统一使用仓库自带的示例项目 `examples/image-search`。
 
@@ -40,8 +40,8 @@
 
 | 模式 | 语义（一句话） | 典型命令 |
 |---|---|---|
-| READ | 只读观察——收集事实、生成报告，不改任何状态 | `inspect`、`verify`、`health`、`diagnose` 的证据收集 |
-| PLAN | 计算并展示将要执行的动作，但不执行 | `deploy` / `rollback` 的默认模式（plan-preview） |
+| READ | 只读探测目标，写本地记录 | `inspect`、`verify`、`health`、`diagnose` 的证据收集 |
+| PLAN | 可执行只读预检并记录，不调用部署或回滚脚本 | `deploy` / `rollback` 的默认模式（plan-preview） |
 | APPLY | 真正执行——跑测试、改动物理环境 | `test`、`run`、`deploy --mode apply` |
 
 各工作流的最低模式（低于最低模式时命令以退出码 `2` 拒绝执行）：
@@ -65,11 +65,7 @@
 
 ## 2. 安装与升级
 
-本手册不复制安装命令——`pip install` / `git clone` / `skill-install` 这类命令本就不可进文档示例会话。安装（CLI 的 git tag 直装与 wheel 备用两种方式）与三端 skill 安装（用户级 `--host all` 一次装全、`--project` 随项目仓库分发）的权威步骤见 [quickstart-zh.md](quickstart-zh.md) §1。
-
-装好后用 `$COMPOUNDOPS --version` 核对版本——本手册对应 **v0.22.2**（封面版本声明）；该命令的运行示例是第 3 章开头的示例块（第 1 章总览亦提及），此处不重复。从仓库源码（未 pip 安装）运行时，让 `$COMPOUNDOPS` 指向仓库解释器，方法见 quickstart §1 的"验证安装"。
-
-升级一句带过：发新版只打新 tag、不改写旧 tag，升级即**换新 tag 重装**——先更 CLI、再重装 skill、最后 `skill-check` 验证两端一致；命令与顺序见 quickstart 的"升级到新版本"一节，`skill-check` 的行为见第 7 章。怀疑文档行为与本机不符时，第一步永远是 `$COMPOUNDOPS --version` 自查（第 8 章 FAQ 第 7 条）。
+Python 3.10+ 环境运行 `pip install cumulops`。本手册对应 **v0.23.0**。旧版用户可运行 `python -m pip install --upgrade cumulops`。安装、可选的三端接入与升级顺序见[快速入门](quickstart-zh.md)第 1、3 节。先更新 CLI，再按原安装方式更新 Skill，最后运行 `compoundops skill-check`。
 
 ## 3. 工作流 runbook：inspect / test / deploy / rollback / verify / health / diagnose
 
@@ -189,6 +185,7 @@ verify image-search/test: DEGRADED
 |---|---|
 | `--env` | 从 manifest 选择环境（默认 `dev`） |
 | `--mode` | 安全模式 `read` / `plan` / `apply`（test 需要 `apply`） |
+| `--approve` | 受保护测试要求此参数及与 test 摘要匹配的终端人工审批。阻断时可查看摘要。若 `compoundops test --help` 未列此参数，请停止，避免在旧版运行受保护测试 |
 | `--actor` | 操作者标识，写入 run 记录留痕；默认取 `$COMPOUNDOPS_ACTOR` 或 `$USER` |
 | `--project-dir` | 目标项目根目录（默认当前目录） |
 | `--json` | 输出机器可读 JSON |
@@ -213,7 +210,7 @@ tests passed (3s)
 
 ### `compoundops deploy`
 
-**何时用**：把当前版本发布到目标环境。deploy 是完整链路：**recall**（召回本项目已验证经验）→ **inspect**（依赖可达性轻检）→ **preflight**（执行召回经验的机器可跑检查，高严重度经验检查失败会阻断 APPLY）→ **plan** → **审批门**（受保护环境 APPLY 需显式 `--approve`）→ **execute** → **verify**（部署后自动 health）→ **记录**。默认模式是 `plan`：裸的 `compoundops deploy` 只生成计划预览，不改动物理环境。
+**何时用**：把当前版本发布到目标环境。deploy 是完整链路：**recall**（召回本项目已验证经验）→ **inspect**（依赖可达性轻检）→ **preflight**（执行召回经验的机器可跑检查，高严重度经验检查失败会阻断 APPLY）→ **plan** → **审批门**（受保护环境 APPLY 需显式 `--approve`）→ **execute** → **verify**（部署后自动 health）→ **记录**。默认模式为 `plan`，会执行探测及只读预检并在本地记录。`approval_required` 表示后续 APPLY 是否需要审批。
 
 | 参数 | 说明 |
 |---|---|
@@ -287,17 +284,17 @@ rollback plan for image-search/test:
 
 ### `compoundops approve`
 
-**何时用**:保护环境（protected）的 APPLY 审批链第二步（v0.10.0 起）。`--approve` 旗标只是必要条件之一;真正的授权是**人在自己的终端**为本计划摘要（record approval）——agent 的 stdin 没有交互终端,物理上无法替人完成这一步,这正是该门存在的意义。
-
-流程:先跑 plan（如 `compoundops deploy --env prod`,默认 plan 模式）拿到 `approval digest: <16位>`;人在**自己的终端**执行 blocked 提示里给出的完整 approve 命令;按提示输入摘要**尾 4 位**确认;30 分钟内重跑 apply（带 `--mode apply --approve`）即消耗该授权（单次有效）。
+受保护环境的 APPLY 需要操作者在自己的交互终端确认。先审阅命令、目标、预检结果和回退方案，核对计划或拦截输出中的摘要，再由人输入摘要尾 4 位。Agent 不得替人执行 approve。单独传入 `--approve` 或 `--accept-risks` 都无法替代人工审批。
 
 | 参数 | 说明 |
 |---|---|
-| `--env` / `--task` / `--digest` | 与计划摘要绑定的三元组（直接复制 blocked 输出给出的整条命令） |
-| `--ttl` | 授权有效分钟数（默认 30,上限 1440） |
+| `--env` / `--task` / `--digest` | 使用此次计划的环境、任务和完整的 16 位小写十六进制摘要 |
+| `--ttl` | 授权有效分钟数（默认 30，上限 1440） |
 | `--project-dir` | 目标项目根目录（默认当前目录） |
 
-要点:台账 `.ops/approvals/ledger.jsonl` 追加式留存（谁、何时、批了哪个摘要、何时过期、是否已消耗）;apply 消费后 run.yaml 里出现结构化 `approvals` 记录;非交互 stdin 调用（如 agent 子进程）一律拒绝、退出码 `2`。环境声明 `two_person_approval: true` 后需要**两个不同账号**各批一次。授权是本地检出级的（`.ops` 随仓库走）,与 run.lock 同界。
+依次读取 `COMPOUNDOPS_ACTOR`、`USER`、`USERNAME`。匿名占位值、非交互输入和无法消费的记录会被拒绝。双人审批需要两个不同的操作者标识。标识由本地提供，不能独立证明自然人身份。
+
+每次受保护执行前，CLI 会在当前检出目录内核对并一次性消费匹配的记录，成功后将审批链写入运行记录。将 `.ops/approvals/` 加入项目的忽略规则，切勿在副本间共享审批账本。若出现写入冲突，先检查本地账本及并发操作，再重新核对计划。
 
 ### `compoundops diagnose`
 
@@ -855,7 +852,7 @@ manifest 是 CompoundOps 认识一个项目的**唯一方式**：环境、服务
 | `user` | str | — | SSH 用户 |
 | `port` | int | 22 | SSH 端口 |
 | `workdir` | str | — | 该环境上命令的工作目录（仅 `type: ssh`；`local` 环境不使用此字段——所有命令固定以 project-dir 为工作目录，见下文「命令工作目录（cwd）规则」） |
-| `protected` | bool | false | 审批门：`true` 时该环境上的 APPLY（deploy / rollback / run）必须显式 `--approve`，每次过门写入 run 记录（第 1 章）。**隐含规则**：名为 `prod` 或 `production` 的环境无论声明与否一律视为 protected |
+| `protected` | bool | false | 审批门：`true` 时该环境上的 APPLY（含 test / deploy / rollback / run）必须有匹配的人工审批并显式传入 `--approve`，每次过门写入 run 记录（第 1 章）。名为 `prod` 或 `production` 的环境一律受保护。`two_person_approval: true` 也启用保护并要求两位不同审批者 |
 | `hosts` | mapping：角色 → 主机定义 | 空 | 多主机角色表：每个角色 `{host（必填）、user、port、workdir、env、bastion、connect_timeout、retries、multiplex}`（后四项缺省继承环境级），服务用 `host: <角色名>` 引用（见 services）。**路由范围（v0.8.0 起）**：服务的健康探测、verify 日志扫描、diagnose 服务取证、deploy 失败日志采集与部署后健康检查都会路由到角色主机执行；而 `deploy` / `test` / `rollback` / `run <task>` 的 action 命令、依赖探测、磁盘水位与 diagnose 平台 facts 仍在环境主目标上执行（把单条 action 脚本扩散到每台主机需要按服务声明 action 的 schema 扩展，尚未提供）。每条命令的执行目标都记录在 commands.log 与 CommandResult 的 host 字段里 |
 | `env` | mapping：变量=值 | 空 | 注入该环境**每一条**命令的环境变量；值里的 `${VAR}` 在执行时从操作员环境展开（未设置的变量展开为空串）——manifest 只存引用、永不存敏感值 |
 | `bastion` | str | — | 跳板机（`user@host[:port]`），SSH 经 `-J` 跳转；跳板机凭据走你现有的 ssh config / agent，manifest 只存目标不存凭据 |
@@ -1102,9 +1099,19 @@ error: invalid manifest <path> (1 issue(s)):
 
 `mysql` / `postgres` 模板各脚手架两个**可执行** wrapper 到 `scripts/`：`mysql-status.sh` + `mysql-backup.sh`、`postgres-status.sh` + `postgres-backup.sh`（status 只读，health / facts / `version_command` 复用；backup 是 APPLY-only 任务，prod 过审批链）。同名已存在 wrapper 同样**永不覆盖**。填写方法见 [db-ops-zh.md](db-ops-zh.md)。
 
-## 7. 辅助命令（init / validate / skill-install / skill-check / feedback）
+## 7. 辅助命令（demo / init / validate / skill-install / skill-check / feedback）
 
-五个不进工作流执行链路的辅助命令：`init` 脚手架 manifest、`validate` 校验 manifest、`skill-install` / `skill-check` 是 Agent 技能包的写侧与读侧、`feedback` 把 compoundops 本身的问题投递到仓库 issue。它们都不产生 run 记录；除 `validate` 以 manifest 为校验对象外，其余没有 manifest 也能跑。字段与模板语义的对照见第 6 章。
+除在临时目录运行工作流的 `demo` 外，另有五个辅助命令：`init` 脚手架 manifest、`validate` 校验 manifest、`skill-install` / `skill-check` 是 Agent 技能包的写侧与读侧、`feedback` 把 compoundops 本身的问题投递到仓库 issue。它们都不产生 run 记录；除 `validate` 以 manifest 为校验对象外，其余没有 manifest 也能跑。字段与模板语义的对照见第 6 章。
+
+### `compoundops demo`
+
+POSIX 环境需要 /bin/sh 和 /usr/bin/tail。无参数，在随机临时目录模拟三项服务。独立用户目录、项目经验和命令路径，遵守显式组织安全基线。演示结束自动清理。Windows 原生请看[快速入门](quickstart-zh.md)的 PowerShell 步骤。
+
+```bash
+$COMPOUNDOPS demo
+```
+
+首次缺库导致部分启动。诊断、修复与验证后生成候选，仅在这次隔离演示中模拟人工审核。复发时核对经验编号、预检失败、内部退出码 2 和部署日志行数增量 0。最后恢复后增量 1，三个服务重新验证 READY，外层才返回 0。演示证据不完整返回 1，平台不支持返回 3。真实项目需人工审核经验，受保护变更仍需单独的计划摘要审批。
 
 ### `compoundops init`
 
@@ -1113,10 +1120,13 @@ error: invalid manifest <path> (1 issue(s)):
 | 参数 | 说明 |
 |---|---|
 | `--template` | 模板十选一：`default`（默认）/ `empty` / `compose` / `scripts` / `web-service` / `platform-cli` / `ibmc` / `mysql` / `postgres` / `ai-service` |
+| `--dry-run` | 按文件名预览，不写入、不执行命令。与 `--force` 合用只显示拟替换项，已有 wrapper 仍保留 |
 | `--detect` | 按盘上特征自动选模板（推断来源见下），覆盖 `--template` 的取值 |
 | `--force` | 覆盖已存在的 `.ops/project-ops.yaml`（缺省拒绝）；`platform-cli` / `ibmc` / `mysql` / `postgres` 的 wrapper 脚本不受它管——已存在的 wrapper 永不覆盖 |
 | `--project-dir` | 目标项目根目录（默认当前目录） |
 | `--json` | 输出机器可读 JSON（`created`、`template`；`platform-cli` / `ibmc` / `mysql` / `postgres` 另有 `wrappers` 的 created / skipped 清单） |
+
+可先运行 `compoundops init --detect --dry-run --json`。预览成功返回 0，冲突也包含在报告里。目标是普通文件时返回 3。写入目录或 manifest 是符号链接、或 manifest 有多个硬链接时报告冲突，`--force` 也不会沿链接改写。`reason` 解释选择依据，`files` 按相对路径列出 create（新增）、replace（拟替换）、skip（跳过）或 conflict（阻塞本次生成）。`template_commands` 仅来自模板，未验证项目脚本。审阅 `review` 和 `next_step`，保留已有配置。在自愿创建的副本中生成、修改并 validate 后再考虑只读探测。
 
 `--detect` 的推断来源（确定性规则，按序取第一个命中——它是提示而非裁决，选错了用 `--template` 手选）：
 
@@ -1165,8 +1175,10 @@ manifest 缺失时以退出码 `3` 报 `no .ops/project-ops.yaml under <根目�
 
 **何时用**：把 compound-ops 的 Agent Skills 技能包装到 Claude Code / Codex / Cursor（同一包、三端发现）。三种安装位置：
 
+若设置了 `CLAUDE_CONFIG_DIR`，Claude Code 的用户级安装与巡检会使用该配置目录下的 `skills`。下文列默认路径。
+
 - **用户级 `--host`**：`claude`（默认）写 `~/.claude/skills`；`codex` 写 `~/.agents/skills`；`cursor` 写 `~/.cursor/skills`；`all` 写 `~/.claude/skills` + `~/.agents/skills` 两处——共享目录 `~/.agents/skills` 被 Codex 与 Cursor 原生读取。
-- **项目级 `--project <DIR>`**：写入 `<DIR>/.agents/skills` 与 `<DIR>/.claude/skills` 两处，提交进仓库后同事克隆即得（团队推荐的分发方式，quickstart §1）；`--project` 不带值时 DIR 取当前目录。
+- **项目级 `--project <DIR>`**：写入 `<DIR>/.agents/skills` 与 `<DIR>/.claude/skills` 两处，提交进仓库后同事克隆即得（团队推荐的分发方式，quickstart §3）；`--project` 不带值时 DIR 取当前目录。
 - **自定义 `--target <目录>`**：显式技能目录，覆盖 `--host`；与 `--project` 互斥，同时给以退出码 `3` 拒绝。
 
 每次安装都写入 `VERSION` 标记（CLI 版本号）；目标位置的 `compound-ops` 目录已存在时**先删后装**——对已装副本的本地改动会丢失，动手前先 `skill-check` 看 drift。
@@ -1228,7 +1240,7 @@ overall: needs attention
 
 ### `compoundops feedback`
 
-**何时用**：把 compoundops 本身的问题（bug 或改进建议）投到仓库的 issue tracker——人或 agent skill 都可以发。`--title` / `--body` 必填：缺失由 argparse 层拒绝、传空白串由 CLI 校验拒绝，两者都退出码 `2`（两类退出码 `2` 怎么区分见第 8 章末条 FAQ）。
+**何时用**：把 compoundops 本身的问题（bug 或改进建议）投到仓库的 issue tracker——配置了令牌后会立即发送。Skill 在发送前需征得授权，旧版 Skill 可能自动上报。首次试用建议手动反馈。`--title` / `--body` 必填：缺失由 argparse 层拒绝、传空白串由 CLI 校验拒绝，两者都退出码 `2`（两类退出码 `2` 怎么区分见第 8 章末条 FAQ）。
 
 **outbox 兜底语义（重点）**：投递**永不因远端问题失败**——没有 token、离线、tracker 报错时，草稿自动存进 `~/.compoundops/feedback/outbox/`（home 随 `$COMPOUNDOPS_HOME`），**退出码仍为 `0`**；人读输出指明失败原因与草稿路径，修好原因后原样重跑同一命令即可。其余语义（对照 README Feedback 节核实）：**按 open issue 标题精确去重**——命中则在既有 issue 上加一条 +1 评论而不是新开；正文自动追加**环境脚注**（compoundops 版本 / Python / OS / 项目名 / 时间；`--command` 与 `--run-id` 只写进脚注）；标题、正文与命令先过**脱敏**——`glpat` / `glptt`、`ghp_` 等 GitLab 与 GitHub 令牌形状，以及 manifest `secrets` 声明的变量值，一律替换为 `***REDACTED***`。**默认投到 GitHub Issues**（目标仓库 `kufeng76/compound-ops`）：令牌取 `$COMPOUNDOPS_GITHUB_TOKEN` > `~/.compoundops/feedback.yaml` 的 `token:`；没有令牌时落 outbox 草稿。想借用本机已登录的 `gh` CLI，在同一文件写一行 `use_gh: true`（一次性显式开启；这是一次授权，agent 不应替用户擅自配置）。要用 GitLab，则声明 `provider: gitlab` 并给出 `gitlab_url` / `project_path`——只写这两个键而不写 `provider` 时也按 GitLab 处理（兼容旧配置），此时令牌取 `$COMPOUNDOPS_GITLAB_TOKEN`。`labels` 可在配置文件覆盖。缺令牌或（GitLab 下）缺目标都走 outbox 兜底，原因里会点名缺的是哪项。令牌权限与轮换建议见 `docs/security-model.md` §8。
 

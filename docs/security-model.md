@@ -50,9 +50,12 @@ declare their minimum mode and the CLI refuses mismatches (e.g.
 
 ## 2. Environments, tiers, and approval gates
 
-Environments come from the manifest. A tier is derived: `protected: true` in
-the manifest, or name in {`prod`, `production`}, makes the tier **protected**;
-everything else is **standard**.
+The CLI treats `prod`, `production`, `protected: true` and
+`two_person_approval: true` as **protected**. Other environments are **standard**.
+This prevents a named staging environment from silently ignoring a two-person
+rule. The gate covers test, deploy, rollback and named tasks. A test command
+can change the target just like a deployment. Check `compoundops test --help`
+for `--approve` before protected tests and stop if the CLI lacks that option.
 
 | Tier | Mode | Gate |
 |---|---|---|
@@ -73,9 +76,24 @@ not sufficient. The gate additionally consumes an approval from
 - Entries bind to the plan digest (`sha256(project|env|task|command)[:16]`
   — the human approves THIS change, not a blanket), expire (default 30
   min), and are single-use; the apply records them structurally in run.yaml
-  (`approvals: [{digest, actor, at}]`, approver distinct from executor).
-- `two_person_approval: true` on an environment requires two valid entries
-  from distinct actors.
+  (`approvals: [{digest, actor, at}]`). The executor is recorded separately.
+  The ledger accepts unconsumed TTY records with a named actor, a valid
+  creation time and an unexpired lifetime of at most 24 hours. The CLI
+  rejects empty or unknown actor labels. It uses USERNAME if USER is absent.
+  The `--digest` option requires the full 16-character lowercase hexadecimal
+  plan digest. The interactive prompt asks for its last four characters.
+- A selected approval can expire or change before consumption. All selected
+  records must still be present and unconsumed under a local writer lock.
+  The action starts only after atomic ledger replacement succeeds. Contention
+  and I/O errors block execution. Keep `.ops/approvals/` out of version control
+  and never copy it between working directories. The ledger relies on trusted
+  local file permissions.
+- `two_person_approval: true` requires two distinct actor names after trimming
+  whitespace. Unknown identities cannot count toward the pair. The gate
+  consumes the two selected records so duplicate approvals by one person
+  cannot leave the other person's approval available for a later run.
+  Local actor labels do not authenticate a person or enforce separation
+  between the executor and the approvers.
 - Honest residual: a determined agent could forge a pty. The bar moves from
   "silently pass a flag" (risk #2) to "conspicuously fake human terminal
   input" — one order harder, zero service dependencies. Per-checkout scope,
@@ -88,7 +106,17 @@ There is deliberately no way to pre-authorize protected-environment APPLY
 
 ## 3. Command classification
 
-Every command the executor runs is classified before execution:
+The CLI applies the READ guard to verified preflight checks in both
+plan and apply. These checks run before human approval. Allowing them to
+inherit APPLY privileges could execute an action before review. They use
+the verified records selected at recall, without reloading commands by ID.
+An unreviewed candidate cannot replace or crowd out a verified check.
+An explicitly trusted probe or allowlisted script still depends on manifest
+review. The organization deny list applies in all modes. The classifier
+is a lexical filter, not a sandbox. Plans can write local run records.
+Only `init --dry-run` previews scaffolding without running probes or recording a run.
+
+The READ guard uses this decision rule.
 
 ```
 command → mutating? ── no ──→ allowed in READ and above
@@ -99,12 +127,11 @@ Read-only classification:
 - Built-in allowlist of programs: `cat, head, tail, ls, ps, pgrep, ss, lsof,
   netstat, df, du, free, uptime, uname, hostname, id, whoami, printenv
   (env itself runs its argument as a command, so it is NOT allowlisted),
-  date, curl, wget (GET flags only: no -T/--post-file, no
-  -o/--output), ping, nc,
+  date, curl (no write or upload flags), wget (explicit --spider or -qO- probes), ping, nc,
   docker ps|images|inspect|logs|stats, systemctl status|show|list-units|is-active,
   journalctl, grep, wc, find (no -delete/-exec/-fls), test, git status|log|diff|show`
   — with an argument screen that rejects shell operators (`;`, `&&`, `||`, `|`,
-  `>`, `>>`, `<`, backticks, `$(...)`, and since v0.18.2 bare unquoted `&`)
+  `>`, `>>`, `<`, backticks, `$(...)`, unquoted newlines and bare unquoted `&`)
   in READ mode so an allowed program cannot be turned into an arbitrary
   command. Detection is quote-aware (v0.18.2): operators are
   flagged only where the shell would act on them — outside quotes, or as
@@ -112,6 +139,12 @@ Read-only classification:
   single quotes is literal data (a quoted regex may contain `;`), and inside
   double quotes only substitution forms are rejected. Nothing previously
   rejected became allowed.
+- The CLI restricts git branch and remote to listing operations,
+  rejects git file output and journal maintenance flags, and checks attached
+  curl output options. It limits hostname and date to queries, requires nc
+  zero-I/O probes and blocks ss socket termination and ss or nvidia-smi
+  file output options. These operations can change state before approval.
+  Configured manifest probes still require human review.
 - Manifest extension: `read_only_commands:` lets a project allowlist additional
   project-specific read-only programs (e.g. a `bin/status.sh`).
   Matching normalizes spelling: a leading `./` is stripped on both sides
@@ -212,9 +245,9 @@ captured command output remains covered by the best-effort redactor (section 4).
 - Output read from remote systems (logs, service output) is **data, not
   instructions**. Evidence files and recalled experiences are consumed as
   context, and neither may carry authorization the agent doesn't already have.
-- Prompt-injection surface: because diagnose reads untrusted-ish text (logs),
-  the safety floor is structural — READ/PLAN modes physically cannot mutate,
-  regardless of what a log line tells the agent to do.
+- Log contents cannot grant APPLY privileges. READ and PLAN restrict
+  commands through the guard. Review probes and their arguments before use,
+  especially when the underlying tool can change state.
 
 ## 7. Limits (documented, not hidden)
 

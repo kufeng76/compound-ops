@@ -217,3 +217,33 @@ class TestQuotedOperatorHandling:
 
     def test_quoted_url_with_ampersand_allowed(self):
         assert classify_readonly('curl -s "http://x/api?a=1&b=2"')[0]
+
+
+def test_read_guard_rejects_unquoted_line_break_between_commands():
+    from compoundops.executor.classify import classify_readonly
+    assert not classify_readonly("true\n./scripts/deploy.sh")[0]
+    assert classify_readonly("echo 'line one\nline two'")[0]
+
+
+def test_preflight_read_guard_rejects_commands_that_write_by_default_or_option():
+    for cmd in ("git branch release-candidate", "git remote remove upstream",
+                "git log --output=history.txt", "journalctl --rotate",
+                "wget https://example.invalid/file", "curl --output=report file",
+                "curl -sofile https://example.invalid", "find . -fprint0 listing"):
+        assert not classify_readonly(cmd)[0], cmd
+    for cmd in ("git branch --show-current", "git branch -a", "git remote -v",
+                "git log --oneline", "journalctl -u nginx -n 10", "curl -fsS http://localhost",
+                "wget --spider https://example.invalid", "wget -qO- https://example.invalid"):
+        assert classify_readonly(cmd)[0], cmd
+
+
+def test_preflight_only_allows_query_forms_of_system_tools():
+    for cmd in ("hostname changed", "hostname -F settings", "date -s tomorrow",
+                "date 010100002027", "date --set=tomorrow", "ss -K", "ss -tnK",
+                "ss --kill", "ss --diag=state", "nc -l 8888", "nc -ze file host 80",
+                "nvidia-smi -f report", "nvidia-smi --filename=report"):
+        assert not classify_readonly(cmd)[0], cmd
+    for cmd in ("hostname", "hostname -f", "hostname -I", "date", "date -u +%FT%TZ",
+                "date +%s", "ss -lntp", "ss --tcp", "nc -z 127.0.0.1 8000",
+                "nc -vz -w 3 localhost 443", "nvidia-smi -L"):
+        assert classify_readonly(cmd)[0], cmd

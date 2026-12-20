@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 
 import yaml
 
@@ -23,13 +24,11 @@ from pathlib import Path
 
 from compoundops import __version__
 from compoundops.manifest.loader import ManifestError, load_manifest
-from compoundops.manifest.template import (
-    TEMPLATE_NAMES, TEMPLATE_WRAPPERS, template_path,
-)
+from compoundops.manifest.template import TEMPLATE_NAMES
 from compoundops.models.run import RunStatus
 from compoundops.run.recorder import RunLockBlocked, RunRecorder
 from compoundops.safety.policy import SafetyMode
-from compoundops.skillcheck import SKILL_HOST_DIRS
+from compoundops.skillcheck import SKILL_HOST_DIRS, user_skills_dir
 from compoundops.workflow.base import WorkflowContext, WorkflowResult
 from compoundops.workflow import deploy as deploy_workflow
 from compoundops.workflow import diagnose as diagnose_workflow
@@ -82,8 +81,12 @@ def build_parser() -> argparse.ArgumentParser:
                                       "default: $COMPOUNDOPS_ACTOR or $USER")
 
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("inspect", "test", "verify", "health"):
+    sub.add_parser("demo", help="simulate a repeat deployment failure in isolation (POSIX)")
+    for name in ("inspect", "verify", "health"):
         sub.add_parser(name, parents=[workflow_parent], help=f"{name} workflow")
+    test_p = sub.add_parser("test", parents=[workflow_parent], help="test workflow")
+    test_p.add_argument("--approve", action="store_true",
+                        help="protected tests require explicit human approval and a ledger entry")
     deploy_p = sub.add_parser("deploy", parents=[workflow_parent], help="deploy workflow")
     deploy_p.add_argument("--approve", action="store_true",
                           help="confirmation token for APPLY on protected environments; "
@@ -126,6 +129,8 @@ def build_parser() -> argparse.ArgumentParser:
     learn_p.add_argument("--json", dest="json", action="store_true")
 
     init_p = sub.add_parser("init", parents=[common], help="scaffold .ops/project-ops.yaml")
+    init_p.add_argument("--dry-run", action="store_true",
+                        help="preview files only, never write (even with --force)")
     init_p.add_argument("--force", action="store_true", help="overwrite an existing manifest")
     init_p.add_argument("--template", default="default", choices=TEMPLATE_NAMES,
                         help="scaffold template (default: %(default)s)")
@@ -139,8 +144,8 @@ def build_parser() -> argparse.ArgumentParser:
                                   "Codex and Cursor (one Agent Skills package)")
     skill_p.add_argument("--host", default="claude", choices=["claude", "codex", "cursor", "all"],
                          help="user-level install target (default: %(default)s; "
-                              "'all' writes ~/.claude/skills + ~/.agents/skills — the "
-                              "shared agents dir is read natively by Codex and Cursor)")
+                              "'all' installs for Claude Code and ~/.agents/skills. "
+                              "Claude uses $CLAUDE_CONFIG_DIR/skills or ~/.claude/skills)")
     skill_p.add_argument("--project", nargs="?", const=".", default=None, metavar="DIR",
                          help="install into a project's .agents/skills/ and .claude/skills/ "
                               "so every agent tool discovers it on clone (DIR default: cwd)")
@@ -303,6 +308,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def dispatch(args: argparse.Namespace) -> int:
+    if args.command == "demo":
+        from compoundops import demo
+
+        return demo.run()
     project_dir = Path(getattr(args, "project_dir", ".")).resolve()
     command = args.command
 
@@ -369,7 +378,7 @@ def dispatch(args: argparse.Namespace) -> int:
 
     actor = (getattr(args, "actor", None)
              or os.environ.get("COMPOUNDOPS_ACTOR")
-             or os.environ.get("USER") or "unknown")
+             or os.environ.get("USER") or os.environ.get("USERNAME") or "unknown")
     recorder = RunRecorder.create(
         root=project_dir,
         project=manifest.project.name,
@@ -577,38 +586,37 @@ def render_result(
 
 
 def do_init(args: argparse.Namespace, project_dir: Path) -> int:
-    name = getattr(args, "template", "default")
-    if getattr(args, "detect", False):
-        from compoundops.manifest.detect import detect_template
+    from compoundops.manifest.scaffold import MANIFEST, plan_scaffold
 
-        name = detect_template(project_dir)
-    target = project_dir / ".ops" / "project-ops.yaml"
-    if target.exists() and not getattr(args, "force", False):
+    if project_dir.exists() and not project_dir.is_dir():
+        return emit_error(args, "project directory is not a directory", EXIT_CONFIG)
+    plan = plan_scaffold(project_dir, args.template, args.detect, args.force)
+    name = plan.template
+    target = project_dir / MANIFEST
+    if args.dry_run:
+        preview = plan.preview()
+        if args.json:
+            print(json.dumps(preview))
+        else:
+            print(f"Preview only (no writes) - {name} ({plan.reason})")
+            for relative, action in plan.files.items():
+                print(f"  {action}: {relative}")
+            for task, cmd in preview["template_commands"].items():
+                print(f"  template {task}.command = {cmd} (confirm before use)")
+            print("Review template fields: " + ", ".join(preview["review"]))
+            print(preview["next_step"])
+        return EXIT_OK
+    if (plan.conflict == MANIFEST and not args.force and not target.parent.is_symlink()
+            and not target.is_symlink() and target.is_file() and target.stat().st_nlink == 1):
         return emit_error(
             args, f"{target} already exists (use --force to overwrite)", EXIT_CONFIG
         )
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(str(template_path(name)), target)
-    wrappers: dict[str, list[str]] | None = None
-    if name in TEMPLATE_WRAPPERS:
-        from importlib.resources import as_file
-
-        from compoundops.manifest.template import wrapper_path
-
-        scripts = project_dir / "scripts"
-        scripts.mkdir(parents=True, exist_ok=True)
-        created: list[str] = []
-        skipped: list[str] = []
-        for wname in TEMPLATE_WRAPPERS[name]:
-            dest = scripts / f"{wname}.sh"
-            if dest.exists():
-                skipped.append(str(dest))
-                continue
-            with as_file(wrapper_path(wname)) as src:
-                shutil.copyfile(src, dest)
-            dest.chmod(0o755)
-            created.append(str(dest))
-        wrappers = {"created": created, "skipped": skipped}
+    if plan.conflict:
+        return emit_error(args, f"cannot scaffold {plan.conflict}: path conflict", EXIT_CONFIG)
+    try:
+        wrappers = plan.write(project_dir)
+    except OSError as exc:
+        return emit_error(args, f"cannot scaffold: {exc}", EXIT_CONFIG)
     if getattr(args, "json", False):
         payload = {"ok": True, "command": "init", "created": str(target),
                    "template": name}
@@ -711,11 +719,14 @@ def do_skill_install(args: argparse.Namespace) -> int:
         dests = [("custom", Path(args.target))]
         note = None
     else:
-        home = Path.home()
         host = getattr(args, "host", "claude")
         names = ["claude", "codex"] if host == "all" else [host]
-        dests = [(f"~/{'/'.join(SKILL_HOST_DIRS[n])}",
-                  home / SKILL_HOST_DIRS[n][0] / SKILL_HOST_DIRS[n][1]) for n in names]
+        dests = []
+        for name in names:
+            label = "~/" + "/".join(SKILL_HOST_DIRS[name])
+            if name == "claude" and os.environ.get("CLAUDE_CONFIG_DIR"):
+                label = "$CLAUDE_CONFIG_DIR/skills"
+            dests.append((label, user_skills_dir(name)))
         note = ("~/.agents/skills is read natively by Codex and Cursor"
                 if host == "all" else None)
 
@@ -747,7 +758,7 @@ def do_skill_install(args: argparse.Namespace) -> int:
                   f"{r['target']} ({r['label']})")
         if note:
             print(note)
-        print("then try: 使用 $compound-ops 检查当前项目开发环境")
+        print("Check the installed copy with compoundops skill-check.")
     return EXIT_OK
 
 
@@ -968,11 +979,15 @@ def do_approve(args: argparse.Namespace, project_dir: Path) -> int:
             "silently. The blocked run printed the exact command to relay.",
             EXIT_BLOCKED)
     digest = args.digest.strip()
-    if len(digest) < 4:
+    if not re.fullmatch(r"[0-9a-f]{16}", digest):
         return emit_error(args, "--digest looks wrong (need the 16-char "
                                 "plan digest)", EXIT_CONFIG)
     if not 1 <= args.ttl <= 1440:
         return emit_error(args, "--ttl must be 1..1440 minutes", EXIT_CONFIG)
+    actor = (os.environ.get("COMPOUNDOPS_ACTOR") or os.environ.get("USER")
+             or os.environ.get("USERNAME") or "").strip()
+    if actor.casefold() in ("", "unknown"):
+        return emit_error(args, "approval requires a named operator", EXIT_BLOCKED)
     tail = digest[-4:]
     print(f"approve {args.task} on environment '{args.env}' "
           f"(digest {digest})")
@@ -982,8 +997,6 @@ def do_approve(args: argparse.Namespace, project_dir: Path) -> int:
     if answer != tail:
         print("aborted — confirmation did not match the digest tail")
         return EXIT_FAILED
-    actor = (os.environ.get("COMPOUNDOPS_ACTOR")
-             or os.environ.get("USER") or "unknown")
     now = datetime.now().astimezone()
     entry = {"digest": digest, "env": args.env, "task": args.task,
              "actor": actor,
@@ -991,7 +1004,10 @@ def do_approve(args: argparse.Namespace, project_dir: Path) -> int:
              "expires_at": (now + timedelta(minutes=args.ttl))
              .isoformat(timespec="seconds"),
              "consumed": False, "via": "tty"}
-    ApprovalLedger(ledger_path(project_dir)).append(entry)
+    try:
+        ApprovalLedger(ledger_path(project_dir)).append(entry)
+    except OSError:
+        return emit_error(args, "cannot write the approval ledger", EXIT_CONFIG)
     print(f"recorded: {args.task} on {args.env} approved by {actor}, "
           f"expires {entry['expires_at']}")
     return EXIT_OK

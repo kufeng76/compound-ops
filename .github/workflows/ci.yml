@@ -2,7 +2,10 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
+    tags-ignore: ["v*"]  # Release calls the same checks for version tags.
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read

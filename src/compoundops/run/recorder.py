@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -88,9 +89,14 @@ def _pid_alive(pid: int) -> bool:
 def _acquire_run_lock(root: Path, rec: "RunRecorder") -> None:
     lock = root / ".ops" / "runs" / "run.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    # Serialize check-and-replace as well as initial creation. Never unlink
-    # this guard: contenders must lock the same inode. Closing releases it.
-    with (lock.parent / ".run.guard").open("a+b") as guard:
+    with exclusive_guard(lock.parent / ".run.guard"):
+        _claim_run_lock(lock, rec)
+
+
+@contextmanager
+def exclusive_guard(path: Path):
+    """Serialize local writers. Keep one stable inode and release on close."""
+    with path.open("a+b") as guard:
         try:
             if sys.platform == "win32":
                 import msvcrt
@@ -100,8 +106,8 @@ def _acquire_run_lock(root: Path, rec: "RunRecorder") -> None:
                 import fcntl
                 fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise RunLockBlocked(f"cannot acquire apply guard for {lock}: {exc}") from exc
-        _claim_run_lock(lock, rec)
+            raise RunLockBlocked(f"cannot acquire guard for {path}: {exc}") from exc
+        yield
 
 
 def _claim_run_lock(lock: Path, rec: "RunRecorder") -> None:

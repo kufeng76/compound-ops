@@ -11,12 +11,17 @@ APP_MARKERS = ("nginx.conf", "package.json", "pyproject.toml", "go.mod", "Cargo.
 
 def detect_template(project_dir: Path) -> str:
     """Suggest a scaffold template from on-disk signals (a hint, not a verdict)."""
-    for name in COMPOSE_FILES:
-        if (project_dir / name).is_file():
-            return "compose"
-    scripts = project_dir / "scripts"
-    if scripts.is_dir() and any((scripts / m).is_file() for m in SCRIPT_MARKERS):
-        return "scripts"
-    if any((project_dir / m).is_file() for m in APP_MARKERS):
-        return "web-service"
-    return "default"
+    return detect_with_reason(project_dir)[0]
+
+
+def detect_with_reason(project_dir: Path) -> tuple[str, str]:
+    """Keep the order and report the first matching filename. Never parse it."""
+    for template, markers in (
+        ("compose", COMPOSE_FILES),
+        ("scripts", tuple(f"scripts/{m}" for m in SCRIPT_MARKERS)),
+        ("web-service", APP_MARKERS),
+    ):
+        for marker in markers:
+            if (project_dir / marker).is_file():
+                return template, f"found {marker}"
+    return "default", "no matching project markers"

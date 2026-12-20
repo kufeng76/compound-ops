@@ -37,6 +37,12 @@ class GuardedExecutor:
         # field can reach this list
         self.deny_patterns = deny_patterns or []
 
+    def for_read(self) -> GuardedExecutor:
+        """Restrict a phase without changing the surrounding workflow's permissions."""
+        return GuardedExecutor(self.inner, SafetyMode.read,
+                               extra_allowed=self.extra_allowed, trusted_commands=self.trusted_commands,
+                               deny_patterns=self.deny_patterns, platform=self.platform)
+
     def run(
         self,
         command: str,

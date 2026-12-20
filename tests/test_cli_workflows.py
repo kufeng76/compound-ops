@@ -225,3 +225,66 @@ class TestApplyLockCLI:
         finally:
             holder.terminate()
             holder.wait()
+
+
+def test_protected_test_uses_task_specific_single_use_gate(local_project):
+    from compoundops.run.approvals import ApprovalLedger, ledger_path, plan_digest
+    from test_approvals import _entry
+
+    marker = local_project / ".test-ran-marker"
+    args = ["test", "--env", "prod", "--mode", "apply", "--json"]
+    denied = run_cli(args, local_project)
+    assert denied.returncode == 2 and not marker.exists()
+    digest = plan_digest("cli-demo", "prod", "test", "./scripts/test.sh")
+    assert digest in denied.stdout
+    ledger = ApprovalLedger(ledger_path(local_project))
+    ledger.append(_entry(digest=digest, task="deploy"))
+    args.append("--approve")
+    assert run_cli(args, local_project).returncode == 2 and not marker.exists()
+    ledger.append(_entry(digest=digest, task="test"))
+    ok = run_cli(args, local_project)
+    assert ok.returncode == 0 and marker.exists()
+    run_dir = Path(json.loads(ok.stdout)["run"])
+    import yaml
+    assert yaml.safe_load((run_dir / "run.yaml").read_text())["approvals"][0]["digest"] == digest
+    marker.unlink()
+    assert run_cli(args, local_project).returncode == 2 and not marker.exists()
+
+
+@pytest.mark.parametrize("mode", ["plan", "apply"])
+def test_deploy_preflight_retains_read_guard(local_project, mode):
+    from test_deploy_memory import CANN_EXP, seed_experience
+    seed_experience(local_project, CANN_EXP.replace('test -n "$CANN_HOME"', './scripts/test.sh'))
+    proc = run_cli(["deploy", "--env", "prod", "--mode", mode, "--json"], local_project)
+    assert not (local_project / ".test-ran-marker").exists()
+    assert not (local_project / ".deploy-ran-marker").exists()
+    assert proc.returncode == (0 if mode == "plan" else 2)
+    data = json.loads(proc.stdout)["data"]
+    assert data["preflight"][0]["status"] == "FAIL"
+    if mode == "plan":
+        assert data["plan"]["approval_required"] is True
+
+
+def test_two_person_declaration_protects_named_stage(local_project):
+    manifest = local_project / ".ops/project-ops.yaml"
+    manifest.write_text(manifest.read_text().replace("dev: {type: local}",
+                                                    "stage: {type: local, two_person_approval: true}"))
+    result = run_cli(["deploy", "--env", "stage", "--mode", "apply", "--json"], local_project)
+    assert result.returncode == 2 and not (local_project / ".deploy-ran-marker").exists()
+
+
+def test_preflight_respects_read_extension_and_explicit_deny(local_project, monkeypatch):
+    from test_deploy_memory import CANN_EXP, seed_experience
+    seed_experience(local_project, CANN_EXP.replace('test -n "$CANN_HOME"', 'sh scripts/check.sh'))
+    (local_project / "scripts/check.sh").write_text("test -f scripts/deploy.sh\n")
+    manifest = local_project / ".ops/project-ops.yaml"
+    manifest.write_text(manifest.read_text() + "read_only_commands: [scripts/check.sh]\n")
+    args = ["deploy", "--env", "prod", "--json"]
+    assert json.loads(run_cli(args, local_project).stdout)["data"]["preflight"][0]["status"] == "PASS"
+    policy = local_project / "policy.yaml"
+    policy.write_text("deny: ['sh scripts/check.sh']\n")
+    monkeypatch.setenv("COMPOUNDOPS_SAFETY_BASELINE", str(policy))
+    result = run_cli(args + ["--mode", "apply"], local_project)
+    assert result.returncode == 2
+    assert json.loads(result.stdout)["data"]["preflight"][0]["status"] == "FAIL"
+    assert not (local_project / ".deploy-ran-marker").exists()

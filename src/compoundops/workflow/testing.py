@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from compoundops.models.run import RunStatus, RunStep
 from compoundops.safety.policy import check_workflow
-from compoundops.workflow.base import WorkflowContext, WorkflowResult, record_action_output
+from compoundops.run.approvals import plan_digest
+from compoundops.workflow.base import (
+    WorkflowContext, WorkflowResult, gate_protected_apply, record_action_output,
+)
 
 
 def run(ctx: WorkflowContext) -> WorkflowResult:
@@ -16,6 +19,17 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     if action is None:
         msg = "no test command defined in manifest (test.command)"
         return WorkflowResult(RunStatus.error, 3, {"error": msg}, [msg])
+
+    approved, reason, entries = gate_protected_apply(ctx, task="test", command=action.command)
+    if not approved:
+        digest = plan_digest(ctx.manifest.project.name, ctx.env_name, "test", action.command)
+        ctx.recorder.add_step(RunStep("approval", "blocked", reason))
+        ctx.recorder.finish(RunStatus.blocked, problems=[reason])
+        return WorkflowResult(RunStatus.blocked, 2,
+                              {"blocked": reason, "approval_digest": digest},
+                              [reason, f"  approval digest: {digest}"])
+    for entry in entries:
+        ctx.recorder.record_approval(entry)
 
     result = ctx.executor.run(
         action.command, timeout=action.timeout, cwd=ctx.action_cwd

@@ -1,104 +1,43 @@
-# CompoundOps 十分钟上手
+# 上次部署到一半才发现的问题，这次能在执行前拦住吗？
 
-目标：**安装 → 第一次健康检查 → 学会给新项目生成 manifest**。示例项目的
-所有命令都在本地模拟环境运行，安全、可重复。其中有一步是模拟部署，只会写内置
-示例自己的状态文件，不影响任何真实环境。
+CompoundOps 复用已有脚本。两项服务先启动，第三项缺运行库。修复后，同事审核故障证据并补充高危检查。相同条件复发，命中已审核经验且检查失败时，默认拦截，本次部署脚本调用 0 次。修复后再部署，三项均 READY。
 
-| 步骤 | 耗时 |
-|---|---|
-| 1 安装 CLI + Skill | ~2 分钟 |
-| 2 体检示例项目 | ~5 分钟 |
-| 3 给"你的项目"生成 manifest | ~3 分钟 |
+## 1. 体验一次故障
 
-## 0. 前置条件
+在 Python 3.10+ 虚拟环境中安装 CumulOps，使用命令 compoundops。全程可单用 CLI，无需模型、密钥或 Skill。Windows 用户可直接看文末 PowerShell 小节。
 
-- Python ≥ 3.10（`python3 --version` 确认）
-- 已安装 Claude Code（桌面版或 CLI）
-- 能访问 GitHub（安装 CLI 用）
-
-## 1. 安装（~2 分钟）
-
-**安装 CLI** —— 从 PyPI 安装：
+**安装 v0.23.0**。已有旧版时加上 `--upgrade`。升级后先核对版本，再运行演示。
 
 ```bash
-pip install cumulops
+python -m pip install cumulops
 ```
-
-备用：从 [GitHub Releases](https://github.com/kufeng76/compound-ops/releases) 下载 wheel 后 `pip install cumulops-*.whl`。
-验证安装（从仓库源码运行时，先让 `COMPOUNDOPS` 指向仓库的解释器；pip
-安装的用户保持默认即可）：
 
 ```bash
 COMPOUNDOPS="${COMPOUNDOPS:-compoundops}"
+$COMPOUNDOPS --version
 $COMPOUNDOPS --help
+$COMPOUNDOPS init --help
 ```
 
-**安装 Skill**（让 Agent 工具能用自然语言驱动；Claude Code / Codex / Cursor
-共用同一个技能包，格式遵循开放的 Agent Skills 标准）：
+**POSIX 隔离演示**。可从任意目录运行。演示使用临时项目，模拟人工审核并自动清理。观察故障复发时的 `delta=0` 和修复后的 `delta=1`。完成后可直接跳到第 2 节。
 
 ```bash
-# 三端一次装全（写入 ~/.claude/skills + ~/.agents/skills）
-compoundops skill-install --host all
+$COMPOUNDOPS demo
 ```
 
-团队推广的推荐方式是**随项目仓库分发**——在项目根目录执行一次并提交，
-同事克隆后无论用哪家工具，技能自动就位：
+**旧版 v0.22.2 备用路径** 用 Git、POSIX shell 和 python3。在空目录新克隆，使用未接入共享经验的干净终端。仅在这个新副本执行，脚本会重置样例的 state、logs、runs、knowledge，并模拟人工审核。
 
 ```bash
-# cd <你的项目> 后执行；提交 .agents/skills 与 .claude/skills 两个目录
-compoundops skill-install --project
-```
-
-**只用 Claude Code？也可以装成插件。** 同一个 skill 以插件形式发布在本仓库，
-由 Claude Code 负责保持更新：
-
-```text
-/plugin marketplace add kufeng76/compound-ops
-/plugin install compound-ops@compound-ops
-```
-
-两种方式任选。`skill-install` 同时适用于 Codex 和 Cursor；插件方式仅限
-Claude Code。
-
-然后对 Agent 说一句试试：
-
-> 使用 $compound-ops 检查当前项目开发环境
-
-### 升级到新版本
-
-发新版只打新 tag、不改写旧 tag。升级顺序：先更 CLI、再重装 skill：
-
-```bash
-pip install --upgrade cumulops
+git clone --depth 1 --branch v0.22.2 https://github.com/kufeng76/compound-ops.git compound-ops && cd compound-ops
 ```
 
 ```bash
-compoundops --version && compoundops skill-install --host all
+COMPOUNDOPS_HOME="$PWD/.demo-home" sh examples/image-search/demos/run-demo-c.sh
 ```
 
-项目级分发的 skill（`--project` 提交进项目仓库的那份）由维护者在各项目里
-重跑 `compoundops skill-install --project` 后统一提交升级。
+首次失败与复发拦截都是预期结果。找出 `EXP-0001`、`blocked as expected — exit 2` 和最后的 `verified READY`。候选经验只供参考。[检查样例与证据](benchmarks/README.md)。
 
-升级完成后验证两端一致（看输出 `overall: ok` 即正常；该命令本身恒 exit 0，
-漂移也只是提醒不报错）：
-
-```bash
-$COMPOUNDOPS skill-check
-```
-
-如果你是通过 Claude Code 插件安装的，skill 由 Claude Code 自身管理更新、无需跑
-`skill-install`，升到新版本用 `claude plugin update compound-ops@compound-ops`。
-`skill-check` 同样会检查这份副本（标注 `[claude code plugin]`），发现漂移时给出
-修复用的 `claude plugin` 命令——这时再跑 `skill-install` 只会多装出重复的一份。
-
-## 2. 体检示例项目（~5 分钟）
-
-示例项目是一个模拟的"以图搜图"系统（api / vector-search / nginx /
-mysql-redis-kafka），状态全部是本地文件，跑多少遍都安全。先取一份仓库：
-
-```bash
-git clone https://github.com/kufeng76/compound-ops.git compound-ops && cd compound-ops
-```
+### 可选演练 · 仅在上述新克隆中体检三个模拟服务
 
 ```bash
 cd examples/image-search
@@ -110,13 +49,13 @@ cd examples/image-search
 sh scripts/provision.sh
 ```
 
-启动模拟服务。`deploy` 默认是 plan 模式，只展示将执行的命令；加
+启动模拟服务。`deploy` 默认是 plan 模式，可能执行只读预检；加
 `--mode apply` 才真正执行。这里执行的是示例项目自己的 `scripts/deploy.sh`，
 它的全部作用是往内置示例的 `state/`、`logs/` 下写几个状态文件。这一步只针对
 内置示例：跟着本教程走时，不要在自己的项目上执行 `deploy --mode apply`。
 
 ```bash
-$COMPOUNDOPS deploy --env test --mode apply
+COMPOUNDOPS_HOME="$PWD/../../.demo-home" $COMPOUNDOPS deploy --env test --mode apply
 ```
 
 环境体检——看这台"机器"上跑着什么、依赖是否健康：
@@ -164,65 +103,116 @@ $COMPOUNDOPS runs prune --keep 100
 $COMPOUNDOPS rollback --env test
 ```
 
-自定义任务——建库/回填这类项目自有作业，在 manifest 里声明后用 `run`
-执行，同样的门禁与留痕：
+
+## 2. 预览自己的项目
+
+在项目目录执行 `compoundops init --detect --dry-run`，可加 `--json`。先用 `compoundops init --help` 确认支持。只查看文件名，保留现有 manifest。检查模板里的命令、目标和探针，不能把模板占位符当作真实配置。以下两条练习各自创建临时样例，最后仅在样例内生成和校验。可分别复制。
+
+### 已有脚本
+
+`scripts` 模板把 `test.command`、`deploy.command`、`rollback.command` 分别映射到同名的 `./scripts/*.sh`。检测依据是 test 或 deploy 脚本存在，逐项核对实际路径和参数，删除没有的动作。
 
 ```bash
-# skip-in-doc-test: 自定义任务按项目声明执行
-# 项目在 .ops/project-ops.yaml 里声明了 tasks: build-index 之后：
-$COMPOUNDOPS run build-index --env test --mode apply
+(
+  set -e
+  sample=$(mktemp -d)
+  cd "$sample"
+  mkdir scripts
+  touch scripts/test.sh scripts/deploy.sh scripts/rollback.sh
+  compoundops init --template scripts --dry-run
+  compoundops init --detect
+  compoundops validate
+)
 ```
 
-## 3. 给"你的项目"生成 manifest（~3 分钟）
+### Compose
 
-manifest（`.ops/project-ops.yaml`）是 CompoundOps 认识一个项目的唯一方式。
-最省事的接入方式是对 Claude Code 说：
-
-> 帮我把这个项目接入 compoundops
-
-Skill 会先探测项目类型、再问你环境/服务/健康检查/已有脚本，然后迭代校验
-直到通过。手动等价流程是：
+无需 Docker。容器 running 只说明进程状态，HTTP 就绪应核对实际端口、路由和响应。可单独研究 502/503，先检查 API 的 health URL。保留已有部署脚本时，将模板默认的 Compose 操作改成自己的命令。
 
 ```bash
-cd ../..
-mkdir my-app && cd my-app
-cp -r ../examples/image-search/scripts .   # 示例：假设你的项目已有 scripts/
+(
+  set -e
+  sample=$(mktemp -d)
+  cd "$sample"
+  printf 'services: {}\n' > compose.yaml
+  compoundops init --template compose --dry-run
+  compoundops init --detect
+  compoundops validate
+)
 ```
 
-```bash
-$COMPOUNDOPS init --detect
-```
-
-`--detect` 会根据 docker-compose.yml / scripts/ 等特征推荐模板（也可用
-`--template compose|scripts|web-service|platform-cli|ibmc|mysql|postgres|ai-service|empty` 手选）。编辑
-`.ops/project-ops.yaml` 填入真实的环境、服务与脚本后，校验：
+**旧版 v0.22.2** 没有预览。可阅读 [scripts](../src/compoundops/manifest/templates/scripts.yaml) 或 [compose](../src/compoundops/manifest/templates/compose.yaml)。若已按第 1 节完成三服务体检并仍在样例目录，以下命令只在新副本中练习写入。
 
 ```bash
+cd ../.. && mkdir my-app && cd my-app &&
+cp -r ../examples/image-search/scripts . &&
+$COMPOUNDOPS init --detect &&
 $COMPOUNDOPS validate
 ```
 
-通过后做一次只读冒烟（真实项目里）：
+真实项目只在自行创建的副本中生成，审阅修改后运行 `compoundops validate`。确认命令和目标后才运行 `compoundops inspect --env dev` 或 `compoundops deploy --env test`。默认 plan 也可能执行只读预检并写本地记录。
+
+## 3. 可选接入 Agent
+
+仅在需要时安装 `compound-ops`。插件只提供 Skill，仍需单独安装 CLI。安装会替换目标副本。按需选择 `compoundops skill-install --host codex`、`compoundops skill-install --host claude` 或 `compoundops skill-install --host cursor`。为 Claude Code 安装和检查用户级 Skill 时，优先使用 `$CLAUDE_CONFIG_DIR/skills`，默认使用 `~/.claude/skills`。项目级安装路径不变。只想检查文件时可指定新的临时目录 `--target DIR`。
+
+> 请判断项目适合哪类模板，说明预计创建和保留的文件及已有脚本映射。仅预览，不写入、不连接远端、不执行项目脚本。CLI 不支持预览就说明限制并停止。
+
+**安装 Skill**（让 Agent 工具能用自然语言驱动；Claude Code / Codex / Cursor
+共用同一个技能包，格式遵循开放的 Agent Skills 标准）：
 
 ```bash
-# skip-in-doc-test: 需要真实项目的环境
-$COMPOUNDOPS inspect --env dev
+# 三端一次装全（写入 ~/.claude/skills + ~/.agents/skills）
+compoundops skill-install --host all
 ```
 
-接入原则：**复用项目已有的 test/deploy/rollback 脚本，不发明新自动化**。
-
-## 加餐：看一次"经验拦截"
-
-Demo C 展示 CompoundOps 的核心价值——一次故障沉淀为经验后，下次同类部署
-在执行前被自动拦截：
+团队推广的推荐方式是**随项目仓库分发**——在项目根目录执行一次并提交，
+同事克隆后无论用哪家工具，技能自动就位：
 
 ```bash
-cd ../examples/image-search && sh demos/run-all.sh
+# cd <你的项目> 后执行；提交 .agents/skills 与 .claude/skills 两个目录
+compoundops skill-install --project
 ```
 
-（Demo A 部署门禁 / Demo B 故障诊断 / Demo C 经验复用，全程本地模拟。）只想看
-核心那一幕，直接 `sh demos/run-demo-c.sh`；它只需要 POSIX shell、`python3` 和
-compoundops 本身——`compoundops` 不在 PATH 上时（pip `--user`、venv 安装常如此），
-脚本会自动回退到 `python3 -m compoundops`。
+**只用 Claude Code？也可以装成插件。** 同一个 skill 以插件形式发布在本仓库，
+由 Claude Code 负责保持更新：
+
+```text
+/plugin marketplace add kufeng76/compound-ops
+/plugin install compound-ops@compound-ops
+```
+
+两种方式任选。`skill-install` 同时适用于 Codex 和 Cursor；插件方式仅限
+Claude Code。
+
+预览前请同时更新 Skill 与 CLI。旧版 Skill 可能自动写配置或投递反馈。首次试用可用[Two tasks · 双语试用卡](trial.md)手动反馈。只有核对过目标与命令，才请 Agent 运行只读体检。
+
+### 升级到新版本
+
+发新版只打新 tag、不改写旧 tag。升级顺序：先更 CLI、再重装 skill：
+
+```bash
+pip install --upgrade cumulops
+```
+
+```bash
+compoundops --version && compoundops skill-install --host all
+```
+
+项目级分发的 skill（`--project` 提交进项目仓库的那份）由维护者在各项目里
+重跑 `compoundops skill-install --project` 后统一提交升级。
+
+升级完成后验证两端一致（看输出 `overall: ok` 即正常；该命令本身恒 exit 0，
+漂移也只是提醒不报错）：
+
+```bash
+$COMPOUNDOPS skill-check
+```
+
+如果你是通过 Claude Code 插件安装的，skill 由 Claude Code 自身管理更新、无需跑
+`skill-install`，升到新版本用 `claude plugin update compound-ops@compound-ops`。
+`skill-check` 同样会检查这份副本（标注 `[claude code plugin]`），发现漂移时给出
+修复用的 `claude plugin` 命令——这时再跑 `skill-install` 只会多装出重复的一份。
 
 ## 目标环境在 PaaS/运维平台上？
 

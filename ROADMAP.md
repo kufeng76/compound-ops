@@ -16,12 +16,12 @@ by 👍 reactions.
   [`good first issue`](https://github.com/kufeng76/compound-ops/labels/good%20first%20issue)
   are scoped to one file or one function.
 
-## Now — 0.21.x: keep the open-source baseline trustworthy
+## Now — keep the open-source baseline trustworthy
 
 - [Windows support](docs/architecture.md#windows-targets) shipped in 0.21.0.
   Report issues with Windows operators, SSH targets and local PowerShell projects.
 - Fix what the first external reports turn up; bugs before features.
-- English write-ups of the benchmark case pages (they are Chinese only today).
+- Expand the [English case summary](docs/benchmarks/README.md) as evidence arrives.
 - More manifest templates, extracted from real projects rather than imagined.
 
 ## Next — longer items, ordered by your votes

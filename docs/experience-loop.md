@@ -160,6 +160,10 @@ Default pool: **verified experiences only** (`--include-candidates` adds
 candidates — diagnose does this, since the freshest lesson is often still
 unreviewed; candidates are labeled `trust: candidate` in output).
 
+In v0.23.0, deploy selects up to five verified matches independently
+of the display ranking. It runs checks from that verified snapshot through the
+READ guard, even on APPLY. A later edit takes effect on the next recall.
+
 Deploy's recall surfaces candidates as display-only entries (no preflight
 execution, no blocking); `diagnose` and `recall --include-candidates` expand
 them. `learn` refuses failed runs with no captured output evidence

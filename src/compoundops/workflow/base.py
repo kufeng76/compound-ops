@@ -13,7 +13,7 @@ from compoundops.models.run import RunStatus
 from compoundops.run.approvals import (
     ApprovalLedger, ledger_path, plan_digest, verify_for_apply,
 )
-from compoundops.run.recorder import RunRecorder
+from compoundops.run.recorder import RunLockBlocked, RunRecorder
 from compoundops.safety.policy import SafetyMode
 
 # In-context previews (bundle values, terminal lines) are elided loudly:
@@ -62,13 +62,17 @@ def gate_protected_apply(ctx: "WorkflowContext", *, task: str,
         return False, reason, []
     digest = plan_digest(ctx.manifest.project.name, ctx.env_name, task,
                          command)
-    ok, msg, entries = verify_for_apply(
-        ledger_path(ctx.manifest.root), digest=digest, env=ctx.env_name,
-        task=task, now=datetime.now().astimezone(),
-        two_person=bool(getattr(ctx.env, "two_person_approval", False)))
-    if not ok:
-        return False, msg, []
-    ApprovalLedger(ledger_path(ctx.manifest.root)).consume(entries)
+    path = ledger_path(ctx.manifest.root)
+    try:
+        ok, msg, entries = verify_for_apply(
+            path, digest=digest, env=ctx.env_name, task=task,
+            now=datetime.now().astimezone(), two_person=ctx.env.two_person_approval)
+        if not ok:
+            return False, msg, []
+        if not ApprovalLedger(path).consume(entries):
+            return False, "approval changed or expired. Review the plan again.", []
+    except (OSError, UnicodeError, RunLockBlocked):
+        return False, "approval ledger unavailable. Check it before retrying.", []
     approvals = [{"digest": digest, "actor": e.get("actor"),
                   "at": e.get("at")} for e in entries]
     return True, "", approvals
