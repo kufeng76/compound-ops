@@ -10,7 +10,7 @@ Repair the runtime and all three services reach READY.
 Install CumulOps in a Python 3.10+ virtual environment. The command is
 compoundops. No model, key or skill required. On Windows see PowerShell below.
 
-**Install v0.23.0**. Add `--upgrade` if you already have an older version.
+**Install v0.23.1**. Add `--upgrade` if you already have an older version.
 Check the version before running the demo.
 
 ```bash

@@ -1,6 +1,6 @@
 # Try two tasks · 两个试用任务
 
-Use CumulOps 0.23.0 or later on POSIX. In a fresh virtual environment run
+Use CumulOps 0.23.1 or later on POSIX. In a fresh virtual environment run
 `python -m pip install cumulops`. No model or token required.
 
 1. Run `compoundops demo`. Why did the deployment script stay idle the second time the same runtime was missing? Which evidence convinced you?
@@ -12,7 +12,7 @@ Keep your repository, hosts, logs, configuration, JSON and credentials private.
 
 ---
 
-请在 POSIX 上使用 0.23.0 或更新版本。在新的虚拟环境运行 `python -m pip install cumulops`。无需模型或令牌。
+请在 POSIX 上使用 0.23.1 或更新版本。在新的虚拟环境运行 `python -m pip install cumulops`。无需模型或令牌。
 
 1. 运行 `compoundops demo`。同样少了一个运行库，第二次为什么没跑部署脚本？你从哪里知道？
 2. 仅预览自己的项目，只运行 `compoundops init --detect --dry-run`。会新增和保留哪些文件？哪个检查值得先做？

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "CumulOps"
-version = "0.23.0"
+version = "0.23.1"
 description = "Turn deployment failures into reviewed preflight checks for existing scripts. A DevOps CLI for Codex, Claude Code and Cursor."
 keywords = ["devops", "deployment-automation", "preflight", "runbook", "codex", "claude-code", "cursor"]
 readme = "README.md"

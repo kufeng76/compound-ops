@@ -6,7 +6,7 @@ CompoundOps 复用已有脚本。两项服务先启动，第三项缺运行库�
 
 在 Python 3.10+ 虚拟环境中安装 CumulOps，使用命令 compoundops。全程可单用 CLI，无需模型、密钥或 Skill。Windows 用户可直接看文末 PowerShell 小节。
 
-**安装 v0.23.0**。已有旧版时加上 `--upgrade`。升级后先核对版本，再运行演示。
+**安装 v0.23.1**。已有旧版时加上 `--upgrade`。升级后先核对版本，再运行演示。
 
 ```bash
 python -m pip install cumulops

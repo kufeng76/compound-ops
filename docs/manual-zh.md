@@ -1,6 +1,6 @@
 # CompoundOps 使用与操作手册
 
-> **版本声明**：本手册对应 CompoundOps **v0.23.0**。本手册命令与行为以仓库源码为准，用 `compoundops --version` 核对本地版本。
+> **版本声明**：本手册对应 CompoundOps **v0.23.1**。本手册命令与行为以仓库源码为准，用 `compoundops --version` 核对本地版本。
 
 **贡献者约定**
 
@@ -22,7 +22,7 @@
 
 ### 手册用法
 
-本手册对应 CompoundOps **v0.23.0**。命令与行为以仓库源码为准；拿不准时用 `$COMPOUNDOPS --version` 核对本地版本。
+本手册对应 CompoundOps **v0.23.1**。命令与行为以仓库源码为准；拿不准时用 `$COMPOUNDOPS --version` 核对本地版本。
 
 手册中的 `$COMPOUNDOPS` 是调用占位符：已把 `compoundops` 装上 PATH 的读者可直接把它替换为 `compoundops`。除非另有说明，示例命令都假设当前目录（cwd）在目标项目的根目录——本手册统一使用仓库自带的示例项目 `examples/image-search`。
 
@@ -65,7 +65,7 @@
 
 ## 2. 安装与升级
 
-Python 3.10+ 环境运行 `pip install cumulops`。本手册对应 **v0.23.0**。旧版用户可运行 `python -m pip install --upgrade cumulops`。安装、可选的三端接入与升级顺序见[快速入门](quickstart-zh.md)第 1、3 节。先更新 CLI，再按原安装方式更新 Skill，最后运行 `compoundops skill-check`。
+Python 3.10+ 环境运行 `pip install cumulops`。本手册对应 **v0.23.1**。旧版用户可运行 `python -m pip install --upgrade cumulops`。安装、可选的三端接入与升级顺序见[快速入门](quickstart-zh.md)第 1、3 节。先更新 CLI，再按原安装方式更新 Skill，最后运行 `compoundops skill-check`。
 
 ## 3. 工作流 runbook：inspect / test / deploy / rollback / verify / health / diagnose
 
