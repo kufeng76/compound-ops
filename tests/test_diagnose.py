@@ -413,6 +413,82 @@ diagnose:
         assert d["facts_failed"] == ["blockedfact"]
 
 
+class TestCommandLogChannelInReadMode:
+    """A declared log command is not auto-trusted the way a health probe is:
+    it passes the READ check like any other command (docs/manual-zh.md, `logs`)."""
+
+    MANIFEST = """\
+project: {name: d}
+environments: {dev: {type: local}}
+services:
+  web:
+    type: process
+    health: {type: command, command: ./scripts/probe.sh}
+    logs:
+      command: docker logs --tail 50 web
+  worker:
+    type: process
+    logs:
+      command: ./scripts/logs.sh worker
+"""
+
+    @staticmethod
+    def _project(root, read_only_commands=""):
+        ops = root / ".ops"
+        ops.mkdir(parents=True)
+        (ops / "project-ops.yaml").write_text(
+            TestCommandLogChannelInReadMode.MANIFEST + read_only_commands)
+        return root
+
+    @classmethod
+    def _stack(cls, project):
+        """The stack a workflow gets, guard and manifest entries included,
+        with a fake in place of the real executor: Guarded -> Logging -> Fake."""
+        from compoundops.executor.factory import make_run_executor
+        from compoundops.run.recorder import RunRecorder
+        manifest = load_manifest(project)
+        recorder = RunRecorder.create(root=project, project=manifest.project.name,
+                                      environment="dev", task="diagnose", mode="read")
+        guard = make_run_executor(manifest, "dev", SafetyMode.read, recorder)
+        inner = FakeExecutor(policy=lambda c: (0, "log line") if "logs" in c else 0)
+        guard.inner.inner = inner
+        return manifest, guard, inner
+
+    @classmethod
+    def _collect(cls, project):
+        manifest, guard, inner = cls._stack(project)
+        services = {s["name"]: s for s in collect_evidence(manifest, "dev", guard)
+                    .to_dict()["services"]}
+        return services, inner
+
+    @staticmethod
+    def _ran(inner):
+        return [call.command for call in inner.calls]
+
+    def test_health_probe_is_trusted_and_log_commands_are_not(self, tmp_path):
+        _, guard, _ = self._stack(self._project(tmp_path))
+        assert "./scripts/probe.sh" in guard.trusted_commands
+        assert "docker logs --tail 50 web" not in guard.trusted_commands
+        assert "./scripts/logs.sh worker" not in guard.trusted_commands
+
+    def test_builtin_read_command_runs_without_an_entry(self, tmp_path):
+        services, inner = self._collect(self._project(tmp_path))
+        assert "docker logs --tail 50 web" in self._ran(inner)
+        assert services["web"]["logs"][0]["available"] is True
+
+    def test_own_script_runs_once_its_name_is_listed(self, tmp_path):
+        blocked, inner = self._collect(self._project(tmp_path / "blocked"))
+        assert "./scripts/logs.sh worker" not in self._ran(inner)
+        assert blocked["worker"]["logs"][0]["available"] is False
+        assert "blocked by READ-mode safety" in blocked["worker"]["logs"][0]["tail"]
+
+        listed, inner = self._collect(self._project(
+            tmp_path / "listed", "read_only_commands: [./scripts/logs.sh]\n"))
+        assert "./scripts/logs.sh worker" in self._ran(inner)
+        assert listed["worker"]["logs"][0]["available"] is True
+        assert "log line" in listed["worker"]["logs"][0]["tail"]
+
+
 class TestDiagnoseScopeFiltering:
     @pytest.fixture
     def scoped_project(self, tmp_path):

@@ -958,7 +958,7 @@ manifest 里的相对路径（deploy/test/rollback/run 的 action 命令、healt
 `logs` 的两种通道（互斥，声明了 `logs` 块则必须给其中之一）：
 
 - `paths: [logs/api.log]`——**文件通道**：verify / diagnose 各取文件尾部 50 行做关键日志扫描与呈现；deploy 失败时逐文件 `tail -n 50` 落入 `evidence/service-<服务名>-logs.txt`（第 3 章 deploy 的证据地图）。只声明真实存在的文件。
-- `command: docker logs --tail 50 api`——**命令通道**：命令原样执行（如 `docker logs`），同样服务于 verify / diagnose 与 deploy 失败取证；CLI 不含任何 docker 专用代码，通道完全由这条声明定义。注意 `logs.command` **不在 READ 自动受信集**——要在 READ 模式（diagnose / verify 的默认模式）下取到日志，需把该命令同时写进 `read_only_commands`。
+- `command: docker logs --tail 50 api`——**命令通道**：命令原样执行（如 `docker logs`），同样服务于 verify / diagnose 与 deploy 失败取证；CLI 不含任何 docker 专用代码，通道完全由这条声明定义。注意 `logs.command` **不在 READ 自动受信集**（health 的 `command` 探测在）：它和其他命令一样要过 READ 检查。命令在内置只读清单里（如 `docker logs`）时，READ 模式（diagnose / verify 的默认模式）下直接取得到；不在时（自写脚本、平台 CLI），把命令的首词写进 `read_only_commands`。
 
 ```yaml
 services:
