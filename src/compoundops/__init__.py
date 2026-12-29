@@ -1,3 +1,3 @@
 """CompoundOps: agentic delivery, operations & operational memory."""
 
-__version__ = "0.23.1"
+__version__ = "0.24.0"
