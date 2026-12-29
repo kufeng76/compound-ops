@@ -196,7 +196,7 @@ Windows operators can manage Linux over SSH and run local PowerShell projects.
 For Windows SSH targets, set `platform: windows` on the environment or host role.
 See [Windows setup and limitations](https://github.com/kufeng76/compound-ops/blob/main/docs/architecture.md#windows-targets).
 
-Version 0.23.x, maintained by one person, with no independent usage confirmed yet.
+Version 0.24.x, maintained by one person, with no independent usage confirmed yet.
 The projects above are maintained by the author. Issues
 get a first reply within about 48 hours; there is no SLA.
 [ROADMAP.md](https://github.com/kufeng76/compound-ops/blob/main/ROADMAP.md) lists what is planned and how to vote on it;

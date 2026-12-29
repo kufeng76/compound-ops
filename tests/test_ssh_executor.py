@@ -297,3 +297,16 @@ class TestPasswordAuthRun:
 def test_target_is_not_an_ssh_option():
     assert build_argv(HostSpec(host="example.invalid"), "pwd")[-3:] == [
         "--", "example.invalid", "pwd"]
+
+
+def test_multiplex_requires_room_for_expansion_and_temporary_socket(monkeypatch):
+    from pathlib import Path
+    from compoundops.executor import ssh
+
+    def path_for(root):
+        monkeypatch.setattr(ssh, "_prepare_control_dir", lambda: Path(root))
+        return SSHExecutor(HostSpec(host="example.invalid", multiplex=True)).control_path
+
+    assert path_for("/tmp/s") == "/tmp/s/cm-%C"
+    assert path_for("/tmp/" + "a" * 55) is None
+    assert path_for("/tmp/" + "例" * 20) is None

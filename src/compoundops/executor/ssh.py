@@ -124,7 +124,14 @@ class SSHExecutor:
         self.base_env = base_env
         self.host = f"{spec.user}@{spec.host}" if spec.user else spec.host
         control_dir = _prepare_control_dir() if spec.multiplex and sys.platform != "win32" else None
-        self.control_path = str(control_dir / "cm-%C") if control_dir else None
+        self.control_path = None
+        if control_dir:
+            # OpenSSH expands %C to 40 bytes and binds a temporary socket
+            # before linking it. Leave room for its suffix and the NUL on
+            # macOS (104 bytes) as well as Linux. Reuse is optional.
+            prefix = str(control_dir / "cm-")
+            if "%" not in prefix and len(os.fsencode(prefix)) + 40 + 17 < 104:
+                self.control_path = prefix + "%C"
         self.askpass_path = _prepare_askpass() if spec.password_env and sys.platform != "win32" else None
 
     def run(
