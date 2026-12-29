@@ -1,0 +1,24 @@
+# Copy to .ops/project-ops.yaml in a scratch directory. Use only trusted read probes.
+# 在临时项目中使用。请替换为经过审核的只读检查。
+project: {name: sample}
+environments:
+  lab: {type: local}
+  staging: {type: local}
+services:
+  web:
+    health:
+      type: http
+      url: http://127.0.0.1:8000/ready
+      expected_status: [200]
+      contains: "ready=true"
+      timeout: 5
+  backup: {}                 # unknown until a check is supplied / 待补检查
+  scheduler:
+    environments: [staging]  # skipped in lab / lab 环境不适用
+dependencies:
+  - name: database           # required by default / 默认必需
+  - name: search
+    required: false          # optional, still visible / 可选，仍在报告中
+resources:
+  disk:
+    - {path: ., warn_percent: 85}  # local project filesystem / 本地项目所在盘

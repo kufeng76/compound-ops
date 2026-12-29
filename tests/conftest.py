@@ -103,3 +103,13 @@ def healthy_disk():
     """Script a measurable default disk for tests isolating other probes."""
     return {"df -h .": (0, "Filesystem Size Used Avail Use% Mounted on\n"
                            "/dev/sda1 100G 60G 40G 60% /\n")}
+
+
+@pytest.fixture
+def healthy_http(tmp_project):
+    """Return explicit HTTP responses for the standard manifest's two endpoints."""
+    from compoundops.health.checker import health_command
+    from compoundops.manifest.loader import load_manifest
+
+    services = load_manifest(tmp_project).services
+    return {health_command(services[name]): (0, "200") for name in ("api", "frontend")}

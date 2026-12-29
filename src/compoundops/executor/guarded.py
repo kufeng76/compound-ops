@@ -52,8 +52,13 @@ class GuardedExecutor:
         env: dict[str, str] | None = None,
     ) -> CommandResult:
         for pattern in self.deny_patterns:
-            denied = (fnmatchcase(command.casefold(), pattern.casefold())
-                      if self.platform == "windows" else fnmatchcase(command, pattern))
+            if self.platform == "windows":
+                denied = fnmatchcase(command.casefold(), pattern.casefold())
+            else:
+                # Generated process checks replace the shell with exec. Keep
+                # existing deny rules on the underlying program effective.
+                denied = fnmatchcase(command, pattern) or (
+                    command.startswith("exec ") and fnmatchcase(command[5:], pattern))
             if denied:
                 now = datetime.now().astimezone().isoformat(timespec="seconds")
                 return CommandResult(

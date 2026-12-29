@@ -64,8 +64,8 @@ COMPOUNDOPS_HOME="$PWD/../../.demo-home" $COMPOUNDOPS deploy --env test --mode a
 $COMPOUNDOPS inspect --env test
 ```
 
-服务健康检查——三个服务逐个探测，给出 READY/DEGRADED/FAILED 和证据。
-部署之后三个服务都应为 READY：
+部署后，三个服务的检查都应为 READY。UNKNOWN 表示待核实，SKIPPED 表示当前环境不适用。
+请核对磁盘采集位置。自动化可加 `--strict` 要求必要项通过，详见[中文手册](manual-zh.md)。
 
 ```bash
 $COMPOUNDOPS health --env test

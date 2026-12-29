@@ -165,3 +165,75 @@ def test_verify_log_evidence_is_valid_redacted_json(tmp_path):
     assert data["log_findings"]
     assert "示例密钥" not in str(data) + str(result.payload)
     assert "token=sample" not in str(data) + str(result.payload)
+
+
+def test_real_http_content_and_redirect(tmp_path, monkeypatch, capsys):
+    import json
+    from pathlib import Path
+    from compoundops.cli.main import main
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    seen = []
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            self.send_response(302 if self.path.startswith("/entry") else 200)
+            self.send_header("Location", "/login")
+            self.end_headers()
+            self.wfile.write(b"private-body")
+
+        def log_message(self, *args):
+            pass
+
+    for key in ("no_proxy", "NO_PROXY"):
+        monkeypatch.setenv(key, "127.0.0.1")
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}"
+            (tmp_path / ".ops").mkdir()
+            (tmp_path / ".ops/project-ops.yaml").write_text(f"""
+project: {{name: sample}}
+environments: {{dev: {{type: local}}}}
+services:
+  web: {{health: {{type: http, url: '{url}/entry?a=private-query&b=2'}}}}
+  api: {{health: {{type: http, url: '{url}/api', contains: available}}}}
+  ok: {{health: {{type: http, url: '{url}/ok', contains: private-body}}}}
+""")
+            assert main(["health", "--project-dir", str(tmp_path), "--json"]) == 1
+            doc = json.loads(capsys.readouterr().out)
+            assert seen == ["/entry?a=private-query&b=2", "/api", "/ok"]
+            assert [s["status"] for s in doc["data"]["services"]] == ["UNKNOWN", "FAILED", "READY"]
+            assert doc["data"]["services"][2]["checks"][0]["evidence"] == "http_content"
+            run = Path(doc["run"])
+            for s in (str(doc), (run / "evidence/health.json").read_text(), (run / "commands.log").read_text()):
+                assert "private-" not in s and url not in s
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_missing_command_is_unknown_locally():
+    service = ServiceSpec("worker", "process",
+                          health=HealthSpec("command", command="missing-compoundops-72e6"))
+    result = checker.check_service(service, LocalExecutor(),
+                                   platform="windows" if os.name == "nt" else "posix")
+    assert result.status == "UNKNOWN" and result.checks[0].reason == "command_missing"
+
+
+def test_windows_runtime_errors_differ_from_missing_process():
+    process = ServiceSpec("app", "process", health=HealthSpec("process", pattern="["))
+    cmd = checker.health_command(process, platform="windows")
+    assert "catch { exit 2 }" in cmd
+    result = checker.check_service(process, FakeExecutor({cmd: 2}), platform="windows")
+    assert result.status == "UNKNOWN"
+    if os.name == "nt":
+        assert checker.check_service(process, LocalExecutor(), platform="windows").status == "UNKNOWN"
+
+
+def test_windows_http_timeout_includes_body_reads():
+    spec = HealthSpec("http", url="https://example.invalid", contains="ok", timeout=7)
+    cmd = checker.health_command(ServiceSpec("api", "process", health=spec), platform="windows")
+    assert "$req.ReadWriteTimeout = 7000" in cmd

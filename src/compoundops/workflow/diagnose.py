@@ -72,6 +72,9 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     payload["bundle"] = str(bundle_path)
     human = [f"diagnose {ctx.manifest.project.name}/{ctx.env_name}: "
              f"{len(failing)} failing signal(s)"]
+    for item in bundle.services + bundle.dependencies:
+        if item["status"] == "UNKNOWN":
+            human.append(f"  ? {item['name']}: UNKNOWN")
     for signal in failing:
         human.append(f"  ! {signal}")
     for run in bundle.recent_runs:
@@ -81,4 +84,4 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
         human.append(f"  recalled {r['id']} ({r['trust']}): {r['title']}")
     human += [f"  report: {report_path}", f"  run record: {ctx.recorder.run_dir}"]
     exit_code = 1 if failing else 0
-    return WorkflowResult(RunStatus.successful, exit_code, payload, human)
+    return WorkflowResult(RunStatus.successful, exit_code, payload, ctx.recorder.redact_data(human))

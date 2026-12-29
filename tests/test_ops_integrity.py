@@ -57,15 +57,15 @@ def test_retry_only_read_transient(tmp_project, monkeypatch, mode, reason, expec
     assert len(calls) == expected
 
 
-def test_partial_transport(tmp_project):
+def test_partial_transport(tmp_project, healthy_disk, healthy_http):
     class Mixed(FakeExecutor):
         def run(self, command, **kwargs):
             if "8000" in command:
                 return _fake_result(command, "error", 255, stderr="Connection refused")
             return super().run(command, **kwargs)
     m = load_manifest(tmp_project)
-    report = check_health(m, "dev", Mixed())
-    assert report.overall == "FAILED"
+    report = check_health(m, "dev", Mixed({**healthy_http, **healthy_disk}))
+    assert report.overall == "UNKNOWN"
     assert report.to_dict()["collection"] == "partial"
     assert report.service("api").checks[0].name == "transport"
     down = check_health(m, "dev", FakeExecutor(policy=lambda c: 7 if "8000" in c else 0))

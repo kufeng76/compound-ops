@@ -1,4 +1,4 @@
-"""verify workflow: health + critical-log scan -> READY/DEGRADED/FAILED."""
+"""verify workflow: health + critical-log scan."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from compoundops.models.manifest import service_scope, target_platform
 from compoundops.models.run import RunStatus, RunStep
 from compoundops.safety.policy import check_workflow
 from compoundops.workflow.base import WorkflowContext, WorkflowResult, log_output
+from compoundops.workflow.health import summary
 from compoundops.workflow.log_window import classify, matching_lines
 
 _ERROR_PATTERN = re.compile(r"error|fatal|traceback|exception|critical", re.IGNORECASE)
@@ -37,8 +38,7 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
             channels += [(f"path {p}", log_tail(p, target_platform(ctx.env, service.host)))
                          for p in service.logs.paths]
         if service.logs.command:
-            channels.append((f"command `{service.logs.command}`",
-                             service.logs.command))
+            channels.append(("[log command]", service.logs.command))
         for label, cmd in channels:
             result = ctx.executor_for(service).run(cmd, timeout=30)
             output = log_output(result)
@@ -74,20 +74,25 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     status = report.overall
     if findings and status != "FAILED":
         status = "DEGRADED"
-    payload = {"status": status, "health": report.to_dict(), "log_findings": findings,
+    required_ready = report.required_ready and not any(
+        ctx.manifest.services[f["service"]].required for f in findings)
+    failed = not required_ready if ctx.options.get("strict") else report.default_failure
+    payload = {"status": status, "required_ready": required_ready,
+               "health": report.to_dict(), "log_findings": findings,
                "log_history": history, "checked_at": now.isoformat()}
     ctx.recorder.add_json_evidence("verify.json", payload)
 
-    run_status = RunStatus.successful if status != "FAILED" else RunStatus.failed
+    run_status = RunStatus.failed if failed else RunStatus.successful
     ctx.recorder.finish(
         run_status,
         problems=[f"verification status {status}"] if status != "READY" else [],
-        resolution=f"verified status: {status}",
+        resolution=f"verification status: {status}",
     )
     human = [f"verify {ctx.manifest.project.name}/{ctx.env_name}: {status}"]
+    human.extend(summary(report, strict_result=required_ready if ctx.options.get("strict") else None))
     for finding in findings:
         issue = "errors in" if finding["available"] else "log unavailable for"
         human.append(f"  ! {finding['service']}: {issue} {finding['channel']}")
     human.append(f"  run record: {ctx.recorder.run_dir}")
-    return WorkflowResult(run_status, 1 if status == "FAILED" else 0,
-                          ctx.recorder.redact_data(payload), human)
+    return WorkflowResult(run_status, int(failed),
+                          ctx.recorder.redact_data(payload), ctx.recorder.redact_data(human))

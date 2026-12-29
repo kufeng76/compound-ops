@@ -116,11 +116,16 @@ def _wrap_run_executor(
     trusted = build_trusted_commands(manifest, env, host_role)
     if baseline is not None:
         trusted |= set(baseline.read_only_extra)
+    private_probes = {d.check for d in manifest.dependencies_for(env.name) if d.check}
+    private_probes.update(health_command(s, platform=target_platform(env, s.host))
+                          for s in manifest.services.values() if s.health)
+    private_probes.update(s.logs.command for s in manifest.services.values()
+                          if s.logs and s.logs.command)
     executor = make_executor(env, host_role, project_root=manifest.root)
     if isinstance(executor, SSHExecutor):
         executor.retry_reads = mode is SafetyMode.read
     return GuardedExecutor(
-        LoggingExecutor(executor, recorder),
+        LoggingExecutor(executor, recorder, private_probes=private_probes),
         mode,
         extra_allowed=manifest.read_only_commands,
         platform=target_platform(env, host_role),

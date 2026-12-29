@@ -79,9 +79,9 @@ dependencies are healthy:
 $COMPOUNDOPS inspect --env test
 ```
 
-Health-check the services — each one is probed and reported as
-READY / DEGRADED / FAILED with evidence. All three are READY after the
-deploy above:
+Read the [health report](health.md). After the demo deploy, all three service
+checks should pass. UNKNOWN needs evidence and SKIPPED is outside this environment.
+Use `--strict` to gate automation on required checks. Check disk location too.
 
 ```bash
 $COMPOUNDOPS health --env test

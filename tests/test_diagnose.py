@@ -48,7 +48,7 @@ def seed_experience(tmp_project: Path, status: str = "candidate") -> None:
 
 class TestCollector:
     def test_bundle_has_failing_service_and_details(self, tmp_project):
-        ex = FakeExecutor(policy=lambda c: 1 if "8000" in c else 0)
+        ex = FakeExecutor(policy=lambda c: 7 if "8000" in c else 0)
         from compoundops.diagnose.collector import collect_evidence
         bundle = collect_evidence(load_manifest(tmp_project), "dev", ex,
                                   symptom="api down")
@@ -111,9 +111,9 @@ class TestCollector:
         bundle = collect_evidence(load_manifest(tmp_project), "dev", FakeExecutor())
         assert any("run-20260919-040000-timeout" in s for s in bundle.failing_signals)
 
-    def test_transient_symptom_hint_when_all_healthy(self, tmp_project):
+    def test_transient_symptom_hint_when_all_healthy(self, tmp_project, healthy_http):
         from compoundops.diagnose.collector import collect_evidence, render_report
-        bundle = collect_evidence(load_manifest(tmp_project), "dev", FakeExecutor(),
+        bundle = collect_evidence(load_manifest(tmp_project), "dev", FakeExecutor(healthy_http),
                                   symptom="container restarts")
         report = render_report(bundle)
         assert "transient" in report
@@ -130,7 +130,7 @@ class TestCollector:
         from compoundops.diagnose.collector import collect_evidence
         bundle = collect_evidence(load_manifest(tmp_path), "dev", ex)
         web = bundle.to_dict()["services"][0]
-        assert web["logs"] and web["logs"][0]["command"] == "docker logs --tail 50 web"
+        assert web["logs"] and web["logs"][0]["command"] == "[log command]"
         assert "Permission denied" in web["logs"][0]["tail"]
 
     def test_report_renders_command_channel_logs(self, tmp_path):
@@ -145,7 +145,7 @@ class TestCollector:
         from compoundops.diagnose.collector import collect_evidence, render_report
         bundle = collect_evidence(load_manifest(tmp_path), "dev", ex)
         report = render_report(bundle)
-        assert "docker logs --tail 50 web" in report
+        assert "[log command]" in report and "docker logs --tail 50 web" not in report
 
     def test_log_command_reads_stderr_on_success(self, tmp_path):
         ops = tmp_path / ".ops"
@@ -260,7 +260,7 @@ class TestWorkflow:
     def test_failing_signal_exit_1_with_evidence(self, tmp_project):
         seed_deploy_run(tmp_project)
         seed_experience(tmp_project)
-        ex = FakeExecutor(policy=lambda c: 1 if "8000" in c else 0)
+        ex = FakeExecutor(policy=lambda c: 7 if "8000" in c else 0)
         ctx = make_ctx(tmp_project, "diagnose", SafetyMode.read, executor=ex,
                        service="api", symptom="api down")
         result = run_diagnose(ctx)
@@ -518,7 +518,7 @@ class TestDiagnoseScopeFiltering:
         assert "not in scope" in result.human_text()
 
 
-def test_recent_runs_filter_env_before_limit(tmp_project):
+def test_recent_runs_filter_env_before_limit(tmp_project, healthy_http):
     from test_runs_query import write_run
 
     runs = tmp_project / ".ops/runs"
@@ -528,7 +528,7 @@ def test_recent_runs_filter_env_before_limit(tmp_project):
         write_run(runs, f"run-other-{i}", environment=env, status="failed",
                   finished_at="2026-01-02T00:00:00+00:00")
 
-    bundle = collect_evidence(load_manifest(tmp_project), "dev", FakeExecutor())
+    bundle = collect_evidence(load_manifest(tmp_project), "dev", FakeExecutor(healthy_http))
     assert [r["id"] for r in bundle.recent_runs] == ["run-dev"]
     assert not bundle.failing_signals
 

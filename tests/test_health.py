@@ -52,7 +52,7 @@ class TestProbes:
         report = check_health(load_manifest(tmp_path), "dev", FakeExecutor())
         assert report.service("cache").status == "READY"
 
-    def test_service_without_health_is_ready_with_note(self, tmp_path):
+    def test_service_without_health_is_unknown(self, tmp_path):
         ops = tmp_path / ".ops"
         ops.mkdir()
         (ops / "project-ops.yaml").write_text(
@@ -62,31 +62,31 @@ class TestProbes:
         )
         report = check_health(load_manifest(tmp_path), "dev", FakeExecutor())
         batch = report.service("batch")
-        assert batch.status == "READY"
+        assert batch.status == "UNKNOWN"
         assert any("no health check" in c.detail for c in batch.checks)
 
 
 class TestAggregation:
-    def test_all_pass_overall_ready(self, tmp_project, healthy_disk):
-        report = check_health(load_manifest(tmp_project), "dev", FakeExecutor(script=healthy_disk))
+    def test_all_pass_overall_ready(self, tmp_project, healthy_disk, healthy_http):
+        report = check_health(load_manifest(tmp_project), "dev", FakeExecutor(script={**healthy_disk, **healthy_http}))
         assert report.overall == "READY"
         assert all(s.status == "READY" for s in report.services)
 
     def test_failing_service_health_fails_overall(self, tmp_project):
-        ex = FakeExecutor(policy=lambda c: 1 if "8000" in c else 0)
+        ex = FakeExecutor(policy=lambda c: (0, "503" if "8000" in c else "200"))
         report = check_health(load_manifest(tmp_project), "dev", ex)
         assert report.service("api").status == "FAILED"
         assert report.service("frontend").status == "READY"
         assert report.overall == "FAILED"
 
-    def test_dependency_failure_degrades_not_fails(self, tmp_project, healthy_disk):
-        ex = FakeExecutor(script=healthy_disk, policy=lambda c: 1 if "mysqladmin" in c else 0)
+    def test_dependency_failure_degrades_not_fails(self, tmp_project, healthy_disk, healthy_http):
+        ex = FakeExecutor(script={**healthy_disk, **healthy_http}, policy=lambda c: 1 if "mysqladmin" in c else 0)
         report = check_health(load_manifest(tmp_project), "dev", ex)
         assert report.overall == "DEGRADED"
         assert all(s.status == "READY" for s in report.services)
 
-    def test_report_serializes(self, tmp_project, healthy_disk):
-        report = check_health(load_manifest(tmp_project), "dev", FakeExecutor(script=healthy_disk))
+    def test_report_serializes(self, tmp_project, healthy_disk, healthy_http):
+        report = check_health(load_manifest(tmp_project), "dev", FakeExecutor(script={**healthy_disk, **healthy_http}))
         d = report.to_dict()
         assert d["overall"] == "READY"
         assert {s["name"] for s in d["services"]} == {"api", "vector-search", "frontend"}
@@ -139,8 +139,9 @@ class TestResources:
             "disk usage 60% on /home (threshold 50%)",
         ]
         assert report.resources["disk_percent"] == 90
-        assert report.resources["disk_paths"][0] == {
-            "path": "/data1", "percent": 90, "warn_percent": 90}
+        disk = report.resources["disk_paths"][0]
+        assert (disk["path"], disk["percent"], disk["warn_percent"]) == ("/data1", 90, 90)
+        assert disk["status"] == "WARN"
         assert report.overall == "DEGRADED"
 
     def test_scoped_disk_healthy_when_under_threshold(self, tmp_path):
@@ -154,8 +155,9 @@ class TestResources:
 
     def test_default_manifest_uses_single_dot_rule(self, tmp_project):
         report = check_health(load_manifest(tmp_project), "dev", FakeExecutor())
-        assert report.resources["disk_paths"] == [
-            {"path": ".", "percent": None, "warn_percent": 85}]
+        disk, = report.resources["disk_paths"]
+        assert (disk["path"], disk["percent"], disk["warn_percent"]) == (".", None, 85)
+        assert disk["status"] == "UNKNOWN"
 
 
 class TestMemoryProbes:
@@ -218,20 +220,20 @@ class TestEnvironmentScopedServices:
 
 
 @pytest.mark.parametrize("response", [(1, "", "missing"), (0, ""), (0, "unknown")])
-def test_unavailable_disk_degrades_health(tmp_project, response):
-    ex = FakeExecutor(script={"df -h .": response})
+def test_unavailable_disk_leaves_health_unknown(tmp_project, healthy_http, response):
+    ex = FakeExecutor(script={**healthy_http, "df -h .": response})
     report = check_health(load_manifest(tmp_project), "dev", ex)
-    assert report.overall == "DEGRADED"
+    assert report.overall == "UNKNOWN"
     assert report.resources["disk_percent"] is None
     assert report.warnings == ["disk usage unavailable on ."]
 
 
-def test_unavailable_disk_preserves_other_measurements(tmp_project):
+def test_unavailable_disk_preserves_other_measurements(tmp_project, healthy_http):
     with (tmp_project / ".ops/project-ops.yaml").open("a") as manifest:
         manifest.write("resources: {disk: [{path: /missing}, {path: /data}]}\n")
-    ex = FakeExecutor(script={"df -h /missing": 1,
+    ex = FakeExecutor(script={**healthy_http, "df -h /missing": 1,
                               "df -h /data": (0, DF_90.replace("90%", "60%"))})
     report = check_health(load_manifest(tmp_project), "dev", ex)
     assert report.resources["disk_percent"] == 60
     assert report.warnings == ["disk usage unavailable on /missing"]
-    assert report.overall == "DEGRADED"
+    assert report.overall == "UNKNOWN"

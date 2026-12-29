@@ -69,6 +69,9 @@ class HealthSpec:
     pattern: str | None = None
     port: int | None = None
     command: str | None = None
+    expected_status: list[int] | None = None
+    contains: str | None = None
+    timeout: int | None = None
 
 
 @dataclass
@@ -114,6 +117,7 @@ class ServiceSpec:
     logs: LogsSpec | None = None
     host: str | None = None  # named host role from environment.hosts
     environments: list[str] | None = None  # None = every environment
+    required: bool = True
 
 
 @dataclass
@@ -121,6 +125,7 @@ class DependencySpec:
     name: str
     check: str | None = None
     environments: list[str] | None = None
+    required: bool = True
 
 
 @dataclass

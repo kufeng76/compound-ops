@@ -31,7 +31,7 @@ Record → Learn → Human Review → Verified Experience → next Recall
 │   experience/ store · recall · learn   (operational memory) │
 │   run/        run recorder, evidence, redaction             │
 │   manifest/   project-ops.yaml loading + validation         │
-│   health/     probes → READY/DEGRADED/FAILED                │
+│   health/     probes → coverage and health status          │
 ├─────────────────────────────────────────────────────────────┤
 │  Executor (deterministic, no LLM)                           │
 │   LocalExecutor · SSHExecutor · FakeExecutor(tests)         │
@@ -86,7 +86,7 @@ src/compoundops/
 ├── run/            recorder.py — run dirs, commands.log, evidence/; redactor.py;
 │                   query.py (runs list/report/show/prune/audit), approvals.py
 ├── experience/     store.py, recall.py (rule scoring), learn.py (candidate extraction)
-├── health/         checker.py — service probes, aggregation rules
+├── health/         checker.py collects observations, report.py aggregates them
 ├── diagnose/       collector.py — read-only evidence bundle builder
 ├── feedback/       config.py, transport.py, gitlab.py, github.py, service.py —
 │                   the `feedback` command (GitHub Issues by default, GitLab optional)
@@ -134,9 +134,10 @@ class RunRecord:            # serialized to .ops/runs/<id>/run.yaml
     artifacts: list[Path]
 ```
 
-Health evaluation produces per-service `ServiceHealth` (READY / DEGRADED /
-FAILED with per-check evidence); aggregate: any FAILED → FAILED, else any
-DEGRADED → DEGRADED, else READY.
+The [health contract](health.md) separates collection, coverage and outcome.
+Required service failures take precedence over degradation, followed by
+unknowns and finally READY. SKIPPED items are outside the selected scope.
+The required-check gate is independent of the aggregate.
 
 ## 5. Project Ops Manifest (`.ops/project-ops.yaml`)
 
@@ -228,7 +229,7 @@ unreadable ones.
 | deploy | plan (execute needs apply) | recall → inspect → preflight (experience checks!) → plan → approval gate (protected env) → execute → verify → record |
 | rollback | plan (execute needs apply) | rollback workflow: plan-preview + approval-gated execution of the manifest rollback command, output captured as evidence |
 | run | apply | recall → approval gate (protected env) → execute → (verify) |
-| verify | read | process → port → dependencies → health endpoints → smoke → critical logs → READY/DEGRADED/FAILED + evidence |
+| verify | read | health report and critical log scan, optional `--strict` gate |
 | health | read | per-service probes → dependencies → resources → warnings → structured report |
 | diagnose | read (repair needs plan/apply) | symptom → recall (+candidates) → evidence collection → bundle + hypothesis workspace → (agent reasons; CLI stays deterministic) → lesson candidate handoff |
 
@@ -340,8 +341,7 @@ the target can keep cmd.exe as its default. No target-side CLI is needed.
 The Python runtime fact is optional. Process checks match a .NET regular
 expression against visible command lines, port checks connect to loopback,
 and file probes read the last 50 lines as UTF-8. Windows disk percentages
-refer to the local drive containing the specified path. Missing disk data
-or an unreadable log produces a warning in health or verify respectively.
+refer to the local drive containing the specified path. Missing disk data is UNKNOWN. Unreadable logs raise a verify warning.
 
 Choose commands for the target OS. Use PowerShell scripts in place of
 Bash wrappers for Windows projects. Existing experience preflights run

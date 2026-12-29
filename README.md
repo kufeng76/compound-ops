@@ -143,7 +143,7 @@ commands, output and evidence under `.ops/runs/<run-id>/`.
 | Command | What it does |
 |---|---|
 | `inspect` | OS, CPU, memory, disk, runtime, dependencies, services, ports |
-| `health` | Per-service probes → `READY` / `DEGRADED` / `FAILED` with evidence |
+| `health` | [Health report](https://github.com/kufeng76/compound-ops/blob/main/docs/health.md) with coverage, unknowns, next steps and an optional `--strict` gate |
 | `verify` | Post-change checks: probes, dependencies, critical logs |
 | `test` | Runs the project's own test command and records the result |
 | `deploy` | Plan by default: recall → preflight → plan → approval → execute → verify |

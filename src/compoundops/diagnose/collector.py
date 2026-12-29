@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from compoundops.executor.base import Executor
-from compoundops.health.checker import check_service, memory_probes
+from compoundops.health.checker import check_service, dependency_summary, location, memory_probes
 from compoundops.health.probes import fact_commands, log_tail
 from compoundops.models.execution import ExecStatus
 from compoundops.models.manifest import Manifest, ServiceSpec, service_scope, target_platform
@@ -63,18 +63,20 @@ class DiagnoseBundle:
         signals = [f"fact {name} failed to run" for name in self.facts_failed]
         for service in self.services:
             if service["status"] == "FAILED":
-                cause = ("transport unavailable" if any(
-                    c["name"] == "transport" for c in service.get("checks", [])
-                ) else "unhealthy (FAILED)")
-                signals.append(f"service {service['name']} {cause}")
+                signals.append(f"service {service['name']} check failed (FAILED)")
+            elif service["status"] == "UNKNOWN":
+                check = service["checks"][0]
+                if check["attempted"] and not check["collected"]:
+                    signals.append(f"service {service['name']} check unavailable ({check['reason']})")
         signals += [f"service {svc['name']} log channel {i} unavailable"
                     for svc in self.services
                     for i, log in enumerate(svc.get("logs", []), start=1)
                     if log.get("available") is False]
-        signals += [f"dependency {d['name']} " + (
-                        "transport unavailable" if d.get("transport_failed") else "unreachable")
-                    for d in self.dependencies
-                    if d.get("status") == "FAIL"]
+        for dep in self.dependencies:
+            if dep["status"] == "FAIL":
+                signals.append(f"dependency {dep['name']} check failed")
+            elif dep.get("attempted") and not dep["collected"]:
+                signals.append(f"dependency {dep['name']} check unavailable ({dep['reason']})")
         ended = {"failed": "failed", "timeout": "timed out", "error": "errored"}
         for r in self.recent_runs:
             word = ended.get(r.get("status"))
@@ -183,20 +185,11 @@ def collect_evidence(
     for svc in targets:
         routed = service_executor(svc) if service_executor else executor
         bundle.services.append(_probe_service(
-            svc, routed, recorder, target_platform(env, svc.host)))
+            svc, routed, recorder, target_platform(env, svc.host),
+            location(env, svc.host if routed is not executor else None)))
 
-    for dep in manifest.dependencies_for(env_name):
-        if dep.check:
-            result = executor.run(dep.check, timeout=30)
-            bundle.dependencies.append({
-                "name": dep.name, "status": "PASS" if result.ok else "FAIL",
-                **({"transport_failed": True} if result.transport_failed else {}),
-                "detail": f"exit={result.exit_code}",
-            })
-        else:
-            bundle.dependencies.append(
-                {"name": dep.name, "status": "PASS", "detail": "declared without check"})
-
+    bundle.dependencies = [dependency_summary(dep, executor, location(env))
+                           for dep in manifest.dependencies_for(env_name)]
     bundle.recent_runs = _recent_runs(manifest.root, set(manifest.tasks), env_name=env_name)
     return bundle
 
@@ -225,15 +218,15 @@ def _recall(manifest: Manifest, env_name: str, service: str | None,
 
 
 def _probe_service(svc: ServiceSpec, executor: Executor,
-                   recorder: RunRecorder | None, platform: str) -> dict:
-    health = check_service(svc, executor, platform=platform)
+                   recorder: RunRecorder | None, platform: str, target: str) -> dict:
+    health = check_service(svc, executor, platform=platform, target=target)
     entry = health.to_dict()
     entry["logs"] = []
     if not svc.logs:
         return entry
     channels = [({"path": p}, log_tail(p, platform)) for p in svc.logs.paths]
     if svc.logs.command:
-        channels.append(({"command": svc.logs.command}, svc.logs.command))
+        channels.append(({"command": "[log command]"}, svc.logs.command))
     for channel, (source, cmd) in enumerate(channels, start=1):
         result = executor.run(cmd, timeout=30)
         output = log_output(result)
@@ -293,9 +286,10 @@ def render_report(bundle: DiagnoseBundle) -> str:
             if fact_lines[-1].startswith("<"):  # full-output pointer stays visible
                 lines.append(f"      {fact_lines[-1]}")
     lines += ["", "## Services"]
-    if (d["symptom"] and not d["failing_signals"]
+    if (d["symptom"] and d["services"] and not d["failing_signals"]
+            and all(dep["status"] == "PASS" for dep in d["dependencies"])
             and all(svc["status"] == "READY" for svc in d["services"])):
-        lines.append("(all services healthy NOW — the symptom may describe a "
+        lines.append("(all selected service checks passed NOW — the symptom may describe a "
                      "transient or past state; see recent runs and service logs)")
     for svc in d["services"]:
         lines.append(f"### {svc['name']}: {svc['status']}")

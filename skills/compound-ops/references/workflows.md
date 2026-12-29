@@ -9,8 +9,8 @@ CLI that lacks `test --approve`. See [approval gates](safety.md#approval-gates).
 |---|---|---|---|
 | inspect | `compoundops inspect --env <env>` | read | live |
 | test | `compoundops test --env <env> --mode apply [--approve]` | apply | live |
-| verify | `compoundops verify --env <env>` | read | live |
-| health | `compoundops health --env <env>` | read | live |
+| verify | `compoundops verify --env <env> [--strict]` | read | live |
+| health | `compoundops health --env <env> [--strict]` | read | live |
 | deploy | `compoundops deploy --env <env> [--mode plan\|apply] [--approve] [--accept-risks]` | plan | live |
 | rollback | `compoundops rollback --env <env> [--mode plan\|apply] [--approve]` | plan | live |
 | run | `compoundops run <task> --env <env> --mode apply [--approve]` | apply | live |
@@ -19,6 +19,23 @@ CLI that lacks `test --approve`. See [approval gates](safety.md#approval-gates).
 | learn | `compoundops learn [--run <id>] [--force]` | — | live |
 | experience | `compoundops experience list\|verify\|deprecate\|show <id>` | — | live |
 | feedback | `compoundops feedback --title <t> --body <b> [--kind bug\|suggestion] [--command <c>] [--run-id <id>]` | — | live |
+
+**Health decisions**
+
+Read `data.overall` for health and `data.status` plus `data.health` for verify.
+Report failed checks before unknowns. SKIPPED is outside scope. Compare
+`coverage.verified` with `coverage.expected`, then inspect `reason`, `evidence`,
+`location` and `next_step`. A 3xx is inconclusive by default. A 200 with
+no assertion only proves the expected status. Confirm what the user needs
+to verify before recommending a change.
+
+When supported, `--strict --json` gates on `data.required_ready`, including
+applicable disks and, for verify, required log scans. Optional checks can
+still degrade the aggregate. A gate needs a required project check beyond
+the implicit disk. For all applicable checks to pass, require READY as well.
+Deploy and tasks with health verification report results **after** execution.
+Check `executed` before suggesting further action. Missing evidence alone
+never authorizes a retry, rollback or repair.
 
 **Diagnose division of labor** — the CLI deterministically collects evidence
 (service probes, log tails, dependencies, system facts, recent deploy/test
@@ -29,8 +46,8 @@ diagnose/verify/deploy-failure evidence, and diagnose.facts declares extra
 read-only system facts. YOU form
 hypotheses from that bundle, verify each against evidence, and propose a
 repair as a plan — never mutate the target directly out of diagnose. Exit
-code 1 means failing signals were found (unhealthy services/dependencies
-now, or recent failed deploy/test/rollback runs — transient faults
+code 1 means failing signals were found (failed checks, unavailable probes
+or recent failed deploy/test/rollback runs — transient faults
 included). After a fix is applied and
 verified, run `compoundops learn` to capture the lesson candidate.
 

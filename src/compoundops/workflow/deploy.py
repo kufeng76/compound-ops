@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from compoundops.executor.guarded import GuardedExecutor
 from compoundops.models.experience import Experience
-from compoundops.health.checker import check_health
+from compoundops.health.checker import check_health, check_dependency, location
 from compoundops.health.probes import log_tail
 from compoundops.models.manifest import service_scope, target_platform
 from compoundops.models.run import RunStatus, RunStep
@@ -45,16 +45,14 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
         + (f": {', '.join(recalled_ids)}" if recalled_ids else ""),
     ))
 
-    # Inspect (light): dependencies reachable before touching anything
-    dep_failures = []
-    for dep in ctx.manifest.dependencies_for(ctx.env_name):
-        if dep.check:
-            result = ctx.executor.run(dep.check, timeout=30)
-            if not result.ok:
-                dep_failures.append(f"{dep.name} (exit={result.exit_code})")
+    # Advisory only. Do not describe missing probes as reachable.
+    deps = ctx.manifest.dependencies_for(ctx.env_name)
+    dep_checks = [(dep.name, check_dependency(dep, ctx.executor, location(ctx.env))) for dep in deps]
+    dep_failures = [f"{name} ({c.detail})" for name, c in dep_checks if c.status == "FAIL"]
+    dep_unknown = [name for name, c in dep_checks if c.status == "UNKNOWN"]
     ctx.recorder.add_step(RunStep(
         "inspect", "successful" if not dep_failures else "failed",
-        "; ".join(dep_failures) or f"{len(ctx.manifest.dependencies_for(ctx.env_name))} dependencies reachable",
+        f"{len(dep_checks)} dependencies, {len(dep_failures)} failed, {len(dep_unknown)} unknown",
     ))
 
     # Preflight: run experience-derived checks (must exit 0)
@@ -80,6 +78,7 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
         "known_risks": known_risks,
         "candidate_experiences": candidate_exps,
         "dependency_failures": dep_failures,
+        "dependency_unknown": dep_unknown,
         "verify": "health check after deploy (auto)",
     }
 
@@ -102,11 +101,14 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
             human.append(f"  ! preflight FAIL {entry['experience']}: "
                          f"{entry['note'] or entry['check']}")
         if dep_failures:
-            human.append(f"  ! dependencies unreachable: {', '.join(dep_failures)}")
+            human.append(f"  ! dependency checks failed: {', '.join(dep_failures)}")
+        if dep_unknown:
+            human.append(f"  ? dependencies unknown: {', '.join(dep_unknown)}")
         human.append("  re-run with --mode apply to execute")
         human.append(f"  run record: {ctx.recorder.run_dir}")
         return WorkflowResult(RunStatus.successful, 0,
-                              {"plan": plan, "preflight": preflight}, human)
+                              ctx.recorder.redact_data({"plan": plan, "preflight": preflight}),
+                              ctx.recorder.redact_data(human))
 
     # APPLY path: blocking preflight failures require explicit acceptance
     if blocking and not ctx.options.get("accept_risks"):
@@ -196,29 +198,34 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     report = check_health(ctx.manifest, ctx.env_name, ctx.executor,
                           service_executor=ctx.executor_for)
     ctx.recorder.add_step(RunStep("verify",
-                                  "successful" if report.overall != "FAILED" else "failed",
+                                  "failed" if report.default_failure else "successful",
                                   f"health overall={report.overall}"))
-    ctx.recorder.add_json_evidence("post-deploy-health.json", report.to_dict())
-    if report.overall == "FAILED":
-        problem = "post-deploy verification FAILED"
+    data = report.to_dict()
+    ctx.recorder.add_json_evidence("post-deploy-health.json", data)
+    if report.default_failure:
+        problem = f"post-deploy verification {report.overall}"
         resolution = "inspect evidence/post-deploy-health.json"
-        if ctx.manifest.rollback:
+        if ctx.manifest.rollback and report.overall == "FAILED":
             resolution += (f"; rollback if appropriate: "
                            f"compoundops rollback --env {ctx.env_name}")
         ctx.recorder.finish(RunStatus.failed, problems=[problem],
                             resolution=resolution, recalled=recalled_ids)
         return WorkflowResult(RunStatus.failed, 1,
-                              {"deploy": {"executed": True}, "health": report.to_dict(),
+                              {"deploy": {"executed": True}, "health": ctx.recorder.redact_data(data),
                                "problems": [problem]},
                               [problem, f"  run record: {ctx.recorder.run_dir}"])
 
+    outcome = "verified READY" if report.overall == "READY" else f"health {report.overall}"
+    problems = [f"pre-deploy dependency failures: {dep_failures}"] if dep_failures else []
+    if report.overall != "READY":
+        problems.append(outcome)
     ctx.recorder.finish(
         RunStatus.successful,
-        problems=(dep_failures and [f"pre-deploy dependency failures: {dep_failures}"] or []),
-        resolution=f"deployed and verified ({report.overall})",
+        problems=problems,
+        resolution=f"deployed, {outcome}",
         recalled=recalled_ids,
     )
-    human = [f"deploy {ctx.manifest.project.name}/{ctx.env_name}: executed, verified {report.overall}"]
+    human = [f"deploy {ctx.manifest.project.name}/{ctx.env_name}: executed, {outcome}"]
     if stdout_tail:
         human.append(f"  output: {stdout_tail}")
     for entry in failing:
@@ -227,7 +234,7 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     human.extend(_candidate_lines(candidate_exps))
     human.append(f"  run record: {ctx.recorder.run_dir}")
     return WorkflowResult(RunStatus.successful, 0,
-                          {"deploy": {"executed": True}, "health": report.to_dict(),
+                          {"deploy": {"executed": True}, "health": ctx.recorder.redact_data(data),
                            "preflight": preflight}, human)
 
 
@@ -312,6 +319,8 @@ def _collect_service_logs(ctx: WorkflowContext) -> list[str]:
         if not svc.logs:
             continue
         executor = ctx.executor_for(svc)  # collect from the service's host
+        if isinstance(executor, GuardedExecutor):
+            executor = executor.for_read()
         parts: list[str] = []
         channels = [log_tail(p, target_platform(ctx.env, svc.host)) for p in svc.logs.paths]
         if svc.logs.command:
@@ -319,7 +328,8 @@ def _collect_service_logs(ctx: WorkflowContext) -> list[str]:
         for cmd in channels:
             result = executor.run(cmd, timeout=30)
             output = ctx.recorder.redact(log_output(result))
-            parts.append(f"$ {cmd}\n{output or '(no output)'}")
+            label = "[log command]" if cmd == svc.logs.command else cmd
+            parts.append(f"$ {label}\n{output or '(no output)'}")
         if parts:
             name = f"service-{svc.name}-logs.txt"
             ctx.recorder.add_evidence(name, full_evidence_text("\n\n".join(parts)))

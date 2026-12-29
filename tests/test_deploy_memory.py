@@ -61,10 +61,10 @@ class TestRecallStep:
         data = __import__("yaml").safe_load((ctx.recorder.run_dir / "run.yaml").read_text())
         assert "EXP-0001" in data["recalled_experiences"]
 
-    def test_candidates_visible_but_not_risks(self, tmp_project):
+    def test_candidates_visible_but_not_risks(self, tmp_project, healthy_http):
         seed_experience(tmp_project, CANN_EXP.replace("status: verified", "status: candidate")
                         .replace("verified_at: 2026-09-19\n", ""))
-        ex = FakeExecutor()
+        ex = FakeExecutor(healthy_http)
         ctx = make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex)
         result = run_deploy(ctx)
         assert result.exit_code == 0
@@ -100,10 +100,10 @@ class TestRecallStep:
 
 
 class TestPreflightStep:
-    def test_passing_preflight_proceeds(self, tmp_project):
+    def test_passing_preflight_proceeds(self, tmp_project, healthy_http):
         seed_experience(tmp_project, CANN_EXP.replace(
             'check: test -n "$CANN_HOME"', 'check: "true"'))
-        ex = FakeExecutor()
+        ex = FakeExecutor(healthy_http)
         ctx = make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex)
         result = run_deploy(ctx)
         assert result.exit_code == 0
@@ -122,21 +122,21 @@ class TestPreflightStep:
         assert "EXP-0001" in result.human_text()
         assert not any("deploy.sh" in c.command for c in ex.calls)
 
-    def test_accept_risks_overrides_block(self, tmp_project):
+    def test_accept_risks_overrides_block(self, tmp_project, healthy_http):
         seed_experience(tmp_project, CANN_EXP.replace(
             'check: test -n "$CANN_HOME"', 'check: "false"'))
-        ex = FakeExecutor(policy=lambda c: 1 if c == "false" else 0)
+        ex = FakeExecutor(healthy_http, policy=lambda c: 1 if c == "false" else 0)
         ctx = make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex,
                        accept_risks=True)
         result = run_deploy(ctx)
         assert result.exit_code == 0
         assert any("deploy.sh" in c.command for c in ex.calls)
 
-    def test_failing_medium_severity_warns_but_proceeds(self, tmp_project):
+    def test_failing_medium_severity_warns_but_proceeds(self, tmp_project, healthy_http):
         seed_experience(tmp_project, CANN_EXP.replace(
             'check: test -n "$CANN_HOME"', 'check: "false"')
             .replace("severity: high", "severity: medium"))
-        ex = FakeExecutor(policy=lambda c: 1 if c == "false" else 0)
+        ex = FakeExecutor(healthy_http, policy=lambda c: 1 if c == "false" else 0)
         ctx = make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex)
         result = run_deploy(ctx)
         assert result.exit_code == 0
@@ -217,12 +217,12 @@ def test_reviewed_experience_never_approves_production(tmp_project):
     assert not any("deploy.sh" in c.command for c in ex.calls)
 
 
-def test_no_block_without_match_or_executable_check(tmp_project):
+def test_no_block_without_match_or_executable_check(tmp_project, healthy_http):
     seed_experience(tmp_project, CANN_EXP.replace("task: deploy", "task: diagnose")
                     .replace("[vector-search]", "[unrelated]"))
     seed_experience(tmp_project, CANN_EXP.replace("EXP-0001", "EXP-0002")
                     .split("preflight_checks:")[0] + "status: verified\nverified_at: 2026-09-19\n")
-    ex = FakeExecutor(policy=lambda c: 1 if "CANN_HOME" in c else 0)
+    ex = FakeExecutor(healthy_http, policy=lambda c: 1 if "CANN_HOME" in c else 0)
     result = run_deploy(make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex))
     assert result.exit_code == 0 and result.payload["preflight"] == []
     assert not any("CANN_HOME" in c.command for c in ex.calls)

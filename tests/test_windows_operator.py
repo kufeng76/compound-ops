@@ -51,7 +51,7 @@ def test_windows_operator_uses_native_ssh_without_posix_helpers(monkeypatch):
     ex = ssh.SSHExecutor(HostSpec(host="linux", multiplex=True))
     assert ex.control_path is None
     argv = ssh.build_argv(ex.spec, "pwd", cwd="/srv/my app", env={"X": "a b"})
-    assert argv[-1] == "cd '/srv/my app' || exit $?; export X='a b'; pwd"
+    assert argv[-1] == "cd '/srv/my app' || exit 126; export X='a b'; pwd"
     err = ssh.SSHExecutor(HostSpec(host="linux", password_env="MY_PASSWORD")).run("pwd")
     assert err.status == ExecStatus.error and "key" in err.stderr
 
@@ -138,7 +138,7 @@ def test_remote_posix_missing_cwd_stops_entire_command(tmp_path):
     for env in (None, {"X": "a b"}):
         command = ssh.build_argv(spec, "echo bad; echo worse", env=env)[-1]
         proc = subprocess.run(["sh", "-c", command], capture_output=True)
-        assert proc.returncode != 0 and not proc.stdout
+        assert proc.returncode == 126 and not proc.stdout
 
 
 def test_first_visit_redirected_output_and_preview(tmp_path):

@@ -83,7 +83,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("demo", help="simulate a repeat deployment failure in isolation (POSIX)")
     for name in ("inspect", "verify", "health"):
-        sub.add_parser(name, parents=[workflow_parent], help=f"{name} workflow")
+        workflow = sub.add_parser(name, parents=[workflow_parent], help=f"{name} workflow")
+        if name in ("health", "verify"):
+            workflow.add_argument("--strict", action="store_true",
+                                  help="exit 1 unless all required checks pass")
     test_p = sub.add_parser("test", parents=[workflow_parent], help="test workflow")
     test_p.add_argument("--approve", action="store_true",
                         help="protected tests require explicit human approval and a ledger entry")
@@ -370,7 +373,9 @@ def dispatch(args: argparse.Namespace) -> int:
     # so a bare `compoundops deploy` / `compoundops rollback` never mutates.
     raw_mode = getattr(args, "mode", None) or (
         "plan" if command in ("deploy", "rollback") else "read")
-    mode = SafetyMode(raw_mode)
+    # A workflow without an action must never relax its collection guard.
+    mode = (SafetyMode.read if command in ("health", "verify", "inspect", "diagnose")
+            else SafetyMode(raw_mode))
 
     from compoundops.executor.factory import (
         make_role_run_executors, make_run_executor,
@@ -398,6 +403,7 @@ def dispatch(args: argparse.Namespace) -> int:
         manifest=manifest, env_name=env_name, mode=mode, executor=executor,
         recorder=recorder, executors=executors,
         options={
+            "strict": getattr(args, "strict", False),
             "approve": getattr(args, "approve", False),
             "accept_risks": getattr(args, "accept_risks", False),
             "service": getattr(args, "service", None),

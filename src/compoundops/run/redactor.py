@@ -10,7 +10,8 @@ import re
 
 _KEY_VALUE = re.compile(
     r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|auth)\b"
-    r"(\s*[\"']?\s*[:=]\s*)\S+"
+    r"""(\s*["']?\s*[:=]\s*)"""
+    r"""(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\S+)"""
 )
 _BEARER = re.compile(r"(?i)bearer\s+\S+")
 _PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL)

@@ -17,8 +17,8 @@ from test_workflows import make_ctx
     ("2020/99/01 10:00:00 error", "DEGRADED"),
     ("2099-01-01T00:00:00Z critical", "DEGRADED"),
 ])
-def test_window_preserves_evidence(tmp_project, healthy_disk, line, expected):
-    ex = FakeExecutor(script=healthy_disk, policy=lambda c: (0, f"{line}\n{line}") if c.startswith("tail") else 0)
+def test_window_preserves_evidence(tmp_project, healthy_disk, healthy_http, line, expected):
+    ex = FakeExecutor(script={**healthy_http, **healthy_disk}, policy=lambda c: (0, f"{line}\n{line}") if c.startswith("tail") else 0)
     ctx = make_ctx(tmp_project, "verify", SafetyMode.read, executor=ex)
     logs = ctx.manifest.services["api"].logs
     logs.window_seconds = 3600
@@ -32,10 +32,10 @@ def test_window_preserves_evidence(tmp_project, healthy_disk, line, expected):
         assert result["log_findings"][0]["time_uncertain"]
 
 
-def test_recent_and_old_in_one_channel(tmp_project, healthy_disk):
+def test_recent_and_old_in_one_channel(tmp_project, healthy_disk, healthy_http):
     now = datetime.now(timezone.utc).isoformat()
     stream = f"2020-01-01T00:00:00Z error old\n{now} error new"
-    ex = FakeExecutor(script=healthy_disk, policy=lambda c: (0, stream) if c.startswith("tail") else 0)
+    ex = FakeExecutor(script={**healthy_http, **healthy_disk}, policy=lambda c: (0, stream) if c.startswith("tail") else 0)
     ctx = make_ctx(tmp_project, "verify", SafetyMode.read, executor=ex)
     ctx.manifest.services["api"].logs.window_seconds = 60
     result = run(ctx).payload
@@ -61,9 +61,9 @@ def test_window_config_is_validated(tmp_project):
     ("", "READY"), ("==> other.log <==\n", "DEGRADED"),
     ("--- stderr ---\n", "DEGRADED"), ("unrelated\n", "DEGRADED"),
 ])
-def test_java_continuation_stays_with_its_record(tmp_project, healthy_disk, boundary, wanted):
+def test_java_continuation_stays_with_its_record(tmp_project, healthy_disk, healthy_http, boundary, wanted):
     stream = f"2020-01-01T00:00:00Z WARN old connection\n{boundary}java.io.IOException: closed"
-    ex = FakeExecutor(script=healthy_disk, policy=lambda c: (0, stream) if c.startswith("tail") else 0)
+    ex = FakeExecutor(script={**healthy_http, **healthy_disk}, policy=lambda c: (0, stream) if c.startswith("tail") else 0)
     ctx = make_ctx(tmp_project, "verify", SafetyMode.read, executor=ex)
     ctx.manifest.services["api"].logs.window_seconds = 60
     assert run(ctx).payload["status"] == wanted

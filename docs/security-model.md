@@ -159,6 +159,25 @@ ambient-authorization drift ("just check one thing in prod" → unnoticed mutati
 not a sandbox. Operators who need real isolation should run CompoundOps over
 SSH as a dedicated low-privilege user (§5).
 
+The CLI always executes and records inspect, health, verify and diagnose
+in READ mode, including when a caller supplies `--mode plan` or `--mode apply`.
+Log collection following a failed deployment also uses the READ guard.
+A custom log command requires READ permission independently of its declaration.
+
+Generated HTTP probes use an HTTP(S) GET from the selected target.
+They disable redirects so a login page cannot silently replace the response,
+and so another origin receives no automatic request. POSIX curl ignores
+startup files and URL globbing. URLs with embedded user credentials are rejected.
+URL arguments are quoted, and ports are
+validated before building trusted commands. Use small, trusted, read-only
+endpoints. Literal content checks are for UTF-8 responses up to 64 KiB.
+Older curl builds may receive a larger stream before the size check.
+The report omits raw responses, command text, raw disk listings and SSH
+addresses. Commands matching service, dependency or log probes are logged as
+`[health probe]`. Log command labels use `[log command]` in reports. The local audit trail still records execution targets.
+Review custom checks like executable code. A manifest can grant trust to a
+command whose effects the CLI cannot infer.
+
 ### 3.1 Org safety baseline (v0.13.0)
 
 `$COMPOUNDOPS_SAFETY_BASELINE` points at an org-distributed policy file
@@ -175,7 +194,7 @@ off, historical behavior.
 
 ## 4. Secrets
 
-Secrets never enter run records or experiences.
+Keep secrets out of manifests, command arguments, logs and experiences.
 
 - **Redactor**: a best-effort scrubber applied to `commands.log`, `run.yaml`
   string fields, and recorder-written evidence. Replaces values matching common

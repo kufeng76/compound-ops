@@ -35,7 +35,8 @@ def make_ctx(
     )
     return WorkflowContext(
         manifest=manifest, env_name=env_name, mode=mode,
-        executor=executor or FakeExecutor(), recorder=recorder, options=options,
+        executor=executor or FakeExecutor(policy=lambda c: (0, "200") if "http_code" in c else 0),
+        recorder=recorder, options=options,
     )
 
 
@@ -113,15 +114,15 @@ class TestTestWorkflow:
 
 
 class TestVerify:
-    def test_healthy_environment_is_ready(self, tmp_project, healthy_disk):
+    def test_healthy_environment_is_ready(self, tmp_project, healthy_disk, healthy_http):
         ctx = make_ctx(tmp_project, "verify", SafetyMode.read,
-                       executor=FakeExecutor(script=healthy_disk))
+                       executor=FakeExecutor(script={**healthy_disk, **healthy_http}))
         result = run_verify(ctx)
         assert result.payload["status"] == "READY"
         assert result.exit_code == 0
 
     def test_failed_service_makes_verify_fail(self, tmp_project):
-        ex = FakeExecutor(policy=lambda c: 1 if "8000" in c else 0)
+        ex = FakeExecutor(policy=lambda c: 7 if "8000" in c else 0)
         ctx = make_ctx(tmp_project, "verify", SafetyMode.read, executor=ex)
         result = run_verify(ctx)
         assert result.payload["status"] == "FAILED"
@@ -152,7 +153,7 @@ class TestVerify:
         assert result.payload["status"] == "DEGRADED"
         finding = result.payload["log_findings"][0]
         assert finding["service"] == "web"
-        assert "docker logs" in finding["channel"]
+        assert finding["channel"] == "[log command]"
 
     def test_log_command_stderr_scanned_for_errors(self, tmp_path, healthy_disk):
         ops = tmp_path / ".ops"
@@ -182,8 +183,8 @@ class TestDeploy:
         assert plan["rollback"]["command"] == "./scripts/rollback.sh"
         assert not any("deploy.sh" in c.command for c in ex.calls)
 
-    def test_apply_on_standard_env_executes_and_verifies(self, tmp_project):
-        ex = FakeExecutor()
+    def test_apply_on_standard_env_executes_and_verifies(self, tmp_project, healthy_http):
+        ex = FakeExecutor(healthy_http)
         ctx = make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex)
         result = run_deploy(ctx)
         assert result.status is RunStatus.successful
@@ -250,7 +251,7 @@ class TestDeploy:
         assert "post-deploy-health.json" in data["resolution"]
 
     def test_verify_failed_resolution_points_at_plan_first_rollback(self, tmp_project):
-        ex = FakeExecutor(policy=lambda c: 1 if "8000" in c else 0)
+        ex = FakeExecutor(policy=lambda c: 7 if "8000" in c else 0)
         ctx = make_ctx(tmp_project, "deploy", SafetyMode.apply, executor=ex)
         result = run_deploy(ctx)
         assert result.status is RunStatus.failed
@@ -455,7 +456,7 @@ rollback: {command: ./r.sh}
     ("error", "blocked by READ-mode safety"),
     ("timeout", ""),
 ])
-def test_unavailable_log_degrades_verify(tmp_project, status, reason):
+def test_unavailable_log_degrades_verify(tmp_project, healthy_http, status, reason):
     from compoundops.models.execution import ExecStatus
 
     class MissingLog(FakeExecutor):
@@ -467,7 +468,7 @@ def test_unavailable_log_degrades_verify(tmp_project, status, reason):
                 result.stderr = reason
             return result
 
-    ex = MissingLog(script={"df -h .": (0, "Filesystem Use%\ndisk 60%")})
+    ex = MissingLog(script={**healthy_http, "df -h .": (0, "Filesystem Use%\ndisk 60%")})
     result = run_verify(make_ctx(tmp_project, "verify", SafetyMode.read, executor=ex))
     assert result.payload["status"] == "DEGRADED" and result.exit_code == 0
     finding, = result.payload["log_findings"]
@@ -478,7 +479,7 @@ def test_unavailable_log_degrades_verify(tmp_project, status, reason):
 
 def test_unavailable_log_keeps_errors_and_failed_service(tmp_project):
     ex = FakeExecutor(policy=lambda cmd: (1, "ERROR partial", "denied")
-                      if cmd.startswith("tail ") else int("8000" in cmd))
+                      if cmd.startswith("tail ") else (0, "503" if "8000" in cmd else "200"))
     result = run_verify(make_ctx(tmp_project, "verify", SafetyMode.read, executor=ex))
     assert result.payload["status"] == "FAILED" and result.exit_code == 1
     assert result.payload["log_findings"][0]["lines"] == [
@@ -486,11 +487,11 @@ def test_unavailable_log_keeps_errors_and_failed_service(tmp_project):
 
 
 @pytest.mark.parametrize("workflow,key", [(run_health, "overall"), (run_verify, "status")])
-def test_unavailable_disk_returns_degraded_with_exit_zero(tmp_project, workflow, key):
-    ex = FakeExecutor(script={"df -h .": (1, "", "missing")})
+def test_unavailable_disk_returns_unknown_with_exit_zero(tmp_project, healthy_http, workflow, key):
+    ex = FakeExecutor(script={**healthy_http, "df -h .": (1, "", "missing")})
     task = "health" if workflow is run_health else "verify"
     result = workflow(make_ctx(tmp_project, task, SafetyMode.read, executor=ex))
-    assert result.payload[key] == "DEGRADED" and result.exit_code == 0
+    assert result.payload[key] == "UNKNOWN" and result.exit_code == 0
 
 
 def test_verify_detects_errors_hidden_by_redaction(tmp_project, healthy_disk):

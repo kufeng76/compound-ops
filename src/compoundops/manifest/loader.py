@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -303,6 +304,12 @@ def _parse_password_env(label: str, body: dict, errors: list[str],
     return value
 
 
+def _evidence_label(value: object) -> bool:
+    # Service and fact names are used in evidence filenames on both platforms.
+    return (isinstance(value, str) and bool(value.strip()) and value not in (".", "..")
+            and not re.search(r'[\\/:*?"<>|\x00-\x1f]', value))
+
+
 def _parse_services(
     raw: object, environments: dict[str, EnvironmentSpec], errors: list[str]
 ) -> dict[str, ServiceSpec]:
@@ -317,11 +324,14 @@ def _parse_services(
     known_roles = {role for env in environments.values() for role in env.hosts}
     services: dict[str, ServiceSpec] = {}
     for name, body in raw.items():
+        if not _evidence_label(name):
+            errors.append("services: expected a filename-safe string name")
+            continue
         if not isinstance(body, dict):
             errors.append(f"services.{name}: must be a mapping")
             continue
         for key in body:
-            if key not in {"type", "health", "logs", "host", "environments"}:
+            if key not in {"type", "health", "logs", "host", "environments", "required"}:
                 errors.append(f"services.{name}.{key}: unknown field")
         health = _parse_health(name, body.get("health"), errors)
         logs_raw = body.get("logs")
@@ -340,13 +350,13 @@ def _parse_services(
                             errors.append(f"services.{name}.logs.{key}: expected integer {lower}..{upper}")
                 has_paths = isinstance(logs_raw.get("paths"), list)
                 has_command = isinstance(logs_raw.get("command"), str) \
-                    and bool(logs_raw.get("command"))
+                    and bool(logs_raw["command"].strip())
                 if has_paths and has_command:
                     errors.append(f"services.{name}.logs: 'paths' and 'command' "
                                   f"are mutually exclusive")
                 elif has_paths:
-                    entries = [str(p) for p in logs_raw["paths"]]
-                    if any(not p.strip() for p in entries):
+                    entries = logs_raw["paths"]
+                    if any(not isinstance(p, str) or not p.strip() or "\x00" in p for p in entries):
                         errors.append(f"services.{name}.logs.paths: "
                                       f"entries must be non-empty")
                     else:
@@ -357,7 +367,7 @@ def _parse_services(
                     errors.append(f"services.{name}.logs: declare either a "
                                   f"'paths' list or a 'command' string")
         host_role = body.get("host")
-        if host_role is not None and host_role not in known_roles:
+        if host_role is not None and (not isinstance(host_role, str) or host_role not in known_roles):
             errors.append(
                 f"services.{name}.host: unknown host role {host_role!r} "
                 f"(defined roles: {sorted(known_roles) or 'none'})"
@@ -386,9 +396,17 @@ def _parse_services(
             health=health,
             logs=logs,
             host=host_role,
+            required=_required(body, f"services.{name}", errors),
             environments=env_scopes if env_scopes else None,
         )
     return services
+
+
+def _required(body: dict, label: str, errors: list[str]) -> bool:
+    value = body.get("required", True)
+    if not isinstance(value, bool):
+        errors.append(f"{label}.required: expected a boolean")
+    return value
 
 
 def _parse_health(service: str, raw: object, errors: list[str]) -> HealthSpec | None:
@@ -397,22 +415,51 @@ def _parse_health(service: str, raw: object, errors: list[str]) -> HealthSpec | 
     if not isinstance(raw, dict):
         errors.append(f"services.{service}.health: must be a mapping")
         return None
+    allowed = {"type", "url", "pattern", "port", "command", "timeout"}
+    if raw.get("type") == "http":
+        allowed.update(("expected_status", "contains"))
     for key in raw:
-        if key not in {"type", "url", "pattern", "port", "command"}:
+        if key not in allowed:
             errors.append(f"services.{service}.health.{key}: unknown field")
     htype = raw.get("type")
-    if htype not in HEALTH_TYPES:
+    if not isinstance(htype, str) or htype not in HEALTH_TYPES:
         errors.append(
             f"services.{service}.health.type: unknown health type {htype!r} "
             f"(expected one of {sorted(HEALTH_TYPES)})"
         )
         return None
     required = HEALTH_REQUIRED_FIELDS[htype]
-    if raw.get(required) in (None, ""):
+    label = f"services.{service}.health"
+    value = raw.get(required)
+    if htype == "port":
+        if not re.fullmatch(r"[0-9]{1,5}", str(value)) or not 1 <= int(value) <= 65535:
+            errors.append(f"{label}.port: expected port 1..65535")
+    elif not isinstance(value, str) or not value.strip() or "\x00" in value:
         errors.append(
             f"services.{service}.health: type {htype!r} requires '{required}'"
         )
+    elif htype == "http":
+        try:
+            url = urlsplit(value)
+            valid = (url.scheme in ("http", "https") and url.hostname and url.port != 0
+                     and url.username is None and not re.search(r"[\s\x00-\x1f\x7f]", value))
+        except ValueError:
+            valid = False
+        if not valid:
+            errors.append(f"{label}.url: expected an HTTP or HTTPS URL without credentials")
+    if "timeout" in raw and (type(raw["timeout"]) is not int or not 1 <= raw["timeout"] <= 300):
+        errors.append(f"{label}.timeout: expected 1..300 seconds")
+    codes = raw.get("expected_status")
+    if "expected_status" in raw and (
+        not isinstance(codes, list) or not codes
+        or any(type(n) is not int or not 100 <= n <= 599 for n in codes)
+    ):
+        errors.append(f"{label}.expected_status: expected a non-empty list of HTTP codes")
+    match = raw.get("contains")
+    if "contains" in raw and (not isinstance(match, str) or not match.strip()):
+        errors.append(f"{label}.contains: expected non-empty text")
     return HealthSpec(
+        expected_status=codes, contains=match, timeout=raw.get("timeout"),
         type=str(htype),
         url=raw.get("url"),
         pattern=raw.get("pattern"),
@@ -445,10 +492,16 @@ def _parse_dependencies(raw: object, errors: list[str], environments: dict) -> l
         if isinstance(item, str):
             deps.append(DependencySpec(name=item, check=None))
         elif isinstance(item, dict) and "name" in item:
-            unknown = set(item) - {"name", "check", "environments"}
+            unknown = set(item) - {"name", "check", "environments", "required"}
             for key in unknown:
                 errors.append(f"dependencies[{item.get('name')}].{key}: unknown field")
-            deps.append(DependencySpec(name=str(item["name"]), check=item.get("check"), environments=_scope(item, environments, errors)))
+            check = item.get("check")
+            label = f"dependencies[{item['name']}]"
+            if check is not None and (not isinstance(check, str) or not check.strip() or "\x00" in check):
+                errors.append(f"{label}.check: expected a non-empty command")
+            deps.append(DependencySpec(name=str(item["name"]), check=check,
+                                       environments=_scope(item, environments, errors),
+                                       required=_required(item, label, errors)))
         else:
             errors.append(f"dependencies: items must be a name or a mapping with 'name', got {item!r}")
     return deps
@@ -497,6 +550,9 @@ def _parse_env_mapping(label: str, raw: object, errors: list[str]) -> dict[str, 
     for key, value in raw.items():
         if not isinstance(key, str) or not key or not isinstance(value, str):
             errors.append(f"{label}: keys and values must be non-empty strings")
+            return {}
+        if not _ENV_NAME_RE.fullmatch(key):
+            errors.append(f"{label}: invalid environment variable name")
             return {}
         out[key] = value
     return out
@@ -555,7 +611,8 @@ def _parse_resources(raw: object, errors: list[str], environments: dict) -> Reso
         return ResourcesSpec(disk=[])
     rules: list[DiskRule] = []
     for item in disk_raw:
-        if not isinstance(item, dict) or not item.get("path"):
+        if (not isinstance(item, dict) or not isinstance(item.get("path"), str)
+                or not item["path"].strip() or "\x00" in item["path"]):
             errors.append("resources.disk: each entry must be a mapping with 'path'")
             continue
         for key in item:
@@ -594,6 +651,9 @@ def _parse_diagnose(raw: object, errors: list[str], environments: dict) -> Diagn
         for key in item:
             if key not in {"name", "command", "required", "environments"}:
                 errors.append(f"diagnose.facts.{item.get('name')}.{key}: unknown field")
+        if not _evidence_label(item["name"]):
+            errors.append("diagnose.facts: expected a filename-safe string name")
+            continue
         required = item.get("required", False)
         if not isinstance(required, bool):
             errors.append(f"diagnose.facts.{item['name']}.required: expected a boolean")

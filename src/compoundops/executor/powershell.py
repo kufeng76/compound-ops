@@ -14,7 +14,10 @@ $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 try {
     $request = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd())
-    if ($request.cwd) { Set-Location -LiteralPath $request.cwd }
+    if ($request.cwd) {
+        try { Set-Location -LiteralPath $request.cwd }
+        catch { [Console]::Error.WriteLine($_.Exception.Message); exit 126 }
+    }
     foreach ($item in $request.env.PSObject.Properties) {
         [Environment]::SetEnvironmentVariable($item.Name, $item.Value, 'Process')
     }
@@ -23,6 +26,9 @@ try {
     $ok = $?
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     if (-not $ok) { exit 1 }
+} catch [System.Management.Automation.CommandNotFoundException] {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 127
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1

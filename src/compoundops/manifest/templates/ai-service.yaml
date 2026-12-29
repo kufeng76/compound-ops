@@ -33,14 +33,12 @@ environments:
       # ASCEND_HOME_PATH: /usr/local/Ascend/ascend-toolkit/latest
 
 services:
-  # health 全部用 command 型 curl 而不是 http 型:command 探测在目标环境的
-  # 机器上执行(ssh 到目标机后 curl 127.0.0.1),与实际服务路径一致,同一条
-  # 命令两端结果才可比;http 型是从操作机发起,路径不同。
+  # HTTP 检查在所选环境的目标机执行。默认仅接受 2xx，登录跳转需另行核实。
   web:
     type: process
     health:
-      type: command
-      command: curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/api/status
+      type: http
+      url: http://127.0.0.1:8080/api/status
     logs:
       # 故障证据大头在容器日志(试点复盘 P1-2):docker logs 作日志通道,
       # deploy 失败时自动采 service-<name>-logs.txt 进 evidence。
@@ -48,13 +46,13 @@ services:
   extract:
     type: process
     health:
-      type: command
-      command: curl -fsS -o /dev/null --max-time 5 http://gpu-host:8005/version
+      type: http
+      url: http://gpu-host:8005/version
   vector-db:
     type: process
     health:
-      type: command
-      command: curl -fsS -o /dev/null --max-time 5 http://gpu-host:18080/health
+      type: http
+      url: http://gpu-host:18080/health
 
 dependencies: []              # 先留空:开发态依赖常自身不健康,预填只是噪声
                               # (试点反例);接了真实依赖再逐个补 {name, check}

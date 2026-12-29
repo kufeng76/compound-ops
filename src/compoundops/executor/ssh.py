@@ -54,7 +54,7 @@ def build_argv(
         effective_cwd = cwd or spec.workdir
         if effective_cwd:
             # Guard the entire command, including statements after semicolons.
-            remote = f"cd {shlex.quote(effective_cwd)} || exit $?; {remote}"
+            remote = f"cd {shlex.quote(effective_cwd)} || exit 126; {remote}"
     target = f"{spec.user}@{spec.host}" if spec.user else spec.host
     argv = ["ssh"]
     if not spec.password_env:
@@ -69,7 +69,7 @@ def build_argv(
                  "-o", "ControlPersist=10m"]
     if spec.port and spec.port != 22:
         argv += ["-p", str(spec.port)]
-    argv.append(target)
+    argv.extend(["--", target])
     argv.append(remote)
     return argv
 

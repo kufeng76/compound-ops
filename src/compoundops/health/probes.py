@@ -16,9 +16,14 @@ def _windows_path(path: str) -> str:
     return f"([IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, {ps_literal(path)})))"
 
 
+def _posix_path(path: str) -> str:
+    # Quoting protects the shell, but an operand can still look like a flag.
+    return shlex.quote("./" + path if path.startswith("-") else path)
+
+
 def disk_command(path: str, platform: str) -> str:
     if platform != "windows":
-        return f"df -h {shlex.quote(path)}"
+        return f"df -h {_posix_path(path)}"
     return (
         f"$path = (Get-Item -Force -LiteralPath {_windows_path(path)}).FullName; "
         "$drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($path)); "
@@ -37,7 +42,8 @@ def disk_percent(output: str, platform: str) -> int | None:
         for token in lines[-1].split():
             if token.endswith("%"):
                 try:
-                    return int(token[:-1])
+                    value = int(token[:-1])
+                    return value if 0 <= value <= 100 else None
                 except ValueError:
                     return None
     return None
@@ -46,7 +52,7 @@ def disk_percent(output: str, platform: str) -> int | None:
 def log_tail(path: str, platform: str) -> str:
     if platform == "windows":
         return f"Get-Content -LiteralPath {_windows_path(path)} -Encoding UTF8 -Tail 50"
-    return f"tail -n 50 {shlex.quote(path)}"
+    return f"tail -n 50 {_posix_path(path)}"
 
 
 def fact_commands(platform: str) -> dict[str, tuple[str, str | None]]:

@@ -242,6 +242,6 @@ class TestCliDispatchRouting:
         assert code == 0
         hosts_by_cmd = {cmd: host for host, cmd in executed}
         assert hosts_by_cmd.get(
-            "pgrep -f vector_search") == "compute-host"
+            "exec pgrep -f vector_search") == "compute-host"
         assert hosts_by_cmd.get("nc -z 127.0.0.1 8000") == "test-host"
         assert hosts_by_cmd.get("df -h .") == "test-host"

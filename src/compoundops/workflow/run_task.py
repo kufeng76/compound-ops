@@ -79,29 +79,33 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
                                f"  evidence: {ctx.recorder.run_dir}/evidence/{output_evidence}",
                                f"  run record: {ctx.recorder.run_dir}"])
 
+    verification = {}
+    outcome = f"task '{task_name}' completed"
     if spec.verify == "health":
         report = check_health(ctx.manifest, ctx.env_name, ctx.executor,
                               service_executor=ctx.executor_for)
         ctx.recorder.add_step(RunStep("verify",
-                                      "successful" if report.overall != "FAILED" else "failed",
+                                      "failed" if report.default_failure else "successful",
                                       f"health overall={report.overall}"))
         ctx.recorder.add_json_evidence("post-task-health.json", report.to_dict())
-        if report.overall == "FAILED":
-            problem = f"post-task verification FAILED for '{task_name}'"
+        verification["health"] = ctx.recorder.redact_data(report.to_dict())
+        outcome += f", health {report.overall}"
+        if report.default_failure:
+            problem = f"post-task verification {report.overall} for '{task_name}'"
             ctx.recorder.finish(RunStatus.failed, problems=[problem],
                                 resolution="inspect evidence/post-task-health.json",
                                 recalled=recalled_ids)
             return WorkflowResult(RunStatus.failed, 1,
                                   {"run": {"task": task_name, "executed": True},
-                                   "problems": [problem]},
+                                   **verification, "problems": [problem]},
                                   [problem, f"  run record: {ctx.recorder.run_dir}"])
 
     ctx.recorder.finish(RunStatus.successful,
-                        resolution=f"task '{task_name}' completed",
+                        resolution=outcome,
                         recalled=recalled_ids)
     return WorkflowResult(RunStatus.successful, 0,
                           {"run": {"task": task_name, "exit_code": 0,
-                                   "executed": True}},
+                                   "executed": True}, **verification},
                           [f"run {ctx.manifest.project.name}/{ctx.env_name}: "
-                           f"task '{task_name}' completed",
+                           f"{outcome}",
                            f"  run record: {ctx.recorder.run_dir}"])

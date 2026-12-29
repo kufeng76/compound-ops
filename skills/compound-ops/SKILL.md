@@ -112,8 +112,14 @@ When the user wants CompoundOps for a project that has no `.ops/project-ops.yaml
   Cite the run id when reporting outcomes.
 - Before deploy/diagnose/rollback: run `recall` and read the returned
   experiences; mention known risks to the user in your plan.
-- After any change: run `verify` or `health` and report READY/DEGRADED/FAILED
-  with evidence, not vibes.
+- After a change, run `verify` or `health`. Report READY, DEGRADED, FAILED
+  or UNKNOWN with coverage, skipped items, check locations and next steps.
+  Exit zero and complete collection alone cannot establish readiness.
+  Treat missing evidence as unknown, including on older CLIs. Check
+  `--help` for `--strict` before using a required-check gate.
+- State what was actually observed. A response or redirect cannot prove a
+  business outcome. Local disk usage covers only the local filesystem.
+  Never infer recovery from a successful rollback command alone.
 
 ## Filing tool feedback
 

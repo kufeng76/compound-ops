@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from compoundops.health.checker import check_service, memory_probes
+from compoundops.health.checker import check_service, dependency_summary, location, memory_probes
 from compoundops.health.probes import disk_percent, fact_commands
 from compoundops.models.manifest import service_scope, target_platform
 from compoundops.models.run import RunStatus, RunStep
@@ -46,21 +46,10 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     ctx.recorder.add_step(RunStep("facts", status.value, detail))
     percent = disk_percent(facts["disk"], platform)
 
-    dependencies = []
-    for dep in ctx.manifest.dependencies_for(ctx.env_name):
-        if dep.check:
-            result = ctx.executor.run(dep.check, timeout=30)
-            dependencies.append({
-                "name": dep.name,
-                "status": "PASS" if result.ok else "FAIL",
-                "detail": f"exit={result.exit_code}",
-            })
-        else:
-            dependencies.append(
-                {"name": dep.name, "status": "PASS", "detail": "declared without check"}
-            )
+    dependencies = [dependency_summary(dep, ctx.executor, location(ctx.env))
+                    for dep in ctx.manifest.dependencies_for(ctx.env_name)]
     ctx.recorder.add_step(RunStep("dependencies", "successful",
-                                  f"{len(dependencies)} checked"))
+                                  f"{len(dependencies)} in scope"))
 
     services = []
     for service in ctx.manifest.services.values():
@@ -69,14 +58,16 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
             # out of scope for this environment: visible entry
             services.append({"name": service.name, "status": "SKIPPED",
                              "host": service.host or "",
-                             "checks": [{"name": "scope", "status": "PASS",
+                             "checks": [{"name": "scope", "status": "SKIPPED",
                                          "detail": reason, "command": None}]})
             continue
-        health = check_service(service, ctx.executor_for(service),
-                               platform=target_platform(ctx.env, service.host))
+        routed = ctx.executor_for(service)
+        health = check_service(service, routed,
+                               platform=target_platform(ctx.env, service.host),
+                               target=location(ctx.env, service.host if routed is not ctx.executor else None))
         services.append(health.to_dict())
     ctx.recorder.add_step(RunStep("services", "successful",
-                                  f"{len(services)} probed"))
+                                  f"{len(services)} listed"))
 
     payload = {
         "facts": facts,
@@ -98,5 +89,9 @@ def run(ctx: WorkflowContext) -> WorkflowResult:
     failed_services = [s for s in services if s["status"] == "FAILED"]
     if failed_services:
         human.append(f"  ! services failing: {', '.join(s['name'] for s in failed_services)}")
+    for item in dependencies + services:
+        if item["status"] == "UNKNOWN":
+            human.append(f"  ? {item['name']}: UNKNOWN")
     human.append(f"  run record: {ctx.recorder.run_dir}")
-    return WorkflowResult(status, 1 if failed else 0, ctx.recorder.redact_data(payload), human)
+    return WorkflowResult(status, 1 if failed else 0, ctx.recorder.redact_data(payload),
+                          ctx.recorder.redact_data(human))

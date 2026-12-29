@@ -136,4 +136,5 @@ class TestDemoC:
         proc = run_demo(demo_project, "demo-c")
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "health image-search/test: READY" in proc.stdout
-        assert "dependency" not in proc.stdout
+        for name in ("mysql", "redis", "kafka"):
+            assert f"dependency {name}: PASS" in proc.stdout

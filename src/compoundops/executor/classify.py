@@ -140,7 +140,7 @@ def classify_readonly(command: str, extra_allowed: list[str] | None = None) -> t
     if program in _SUBCOMMAND_RULES:
         allowed_subs = _SUBCOMMAND_RULES[program]
         if allowed_subs and len(argv) > 1 and argv[1] not in allowed_subs:
-            return False, f"{program} {argv[1]!r} is not a read-only subcommand"
+            return False, f"{program} subcommand is not classified read-only"
     if program in _READ_ONLY_PROGRAMS or program in _SUBCOMMAND_RULES:
         args = argv[1:]
         # Several system utilities accept a new value as a positional
@@ -181,6 +181,6 @@ def classify_readonly(command: str, extra_allowed: list[str] | None = None) -> t
                 (program == "curl" and any(c in "XdoOTFDcK" for c in arg[1:]))
                 or (program == "ss" and any(c in "KD" for c in arg[1:]))))
             if option in forbidden or short_write:
-                return False, f"{program} argument {arg} can write or execute"
+                return False, f"{program} argument can write or execute"
         return True, ""
     return False, f"program {program!r} is not in the READ allowlist"

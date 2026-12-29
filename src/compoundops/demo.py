@@ -89,7 +89,7 @@ def _deploy(root: Path, expected_exit: int, expected_calls: int) -> dict:
     if code == 0:
         health = data["health"]
         ready = {s["name"] for s in health["services"] if s["status"] == "READY"
-                 and any(c["status"] == "PASS" and c["command"] == f"test -f state/{s['name']}"
+                 and any(c["status"] == "PASS" and c["name"] == "command" and c["collected"]
                          for c in s["checks"])}
         _require(data["deploy"]["executed"] and health["overall"] == "READY"
                  and ready == set(_SERVICES), "incomplete post-deploy verification")

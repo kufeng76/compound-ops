@@ -52,14 +52,16 @@
 | deploy / rollback | plan（执行需要 apply） |
 | test / run | apply |
 
+`inspect`、`verify`、`health` 和 `diagnose` 即使收到 `--mode plan` 或 `--mode apply`，也始终按 READ 执行并记录。部署失败后的日志采集同样受 READ 限制。声明日志命令不会自动授予执行权限。
+
 模式语义、READ 模式下的命令分类与脱敏等完整规则见 [security-model.md](security-model.md)。受保护环境（protected，如 prod）上执行 APPLY 必须先过审批门：agent 只能在人类明确批准该计划之后传 `--approve`，每次过门都写入 run 记录留痕，详见 [security-model.md](security-model.md) 的审批门一节。
 
 ### 退出码
 
 | 退出码 | 常量 | 含义与典型触发 |
 |---|---|---|
-| `0` | EXIT_OK | 成功 |
-| `1` | EXIT_FAILED | 运行失败——命令退出非 0、健康探测 FAILED、诊断发现严重问题 |
+| `0` | EXIT_OK | 满足当前命令的退出条件。健康检查仍可能有异常或未知项 |
+| `1` | EXIT_FAILED | 运行失败——命令退出非 0、必要服务检查失败或无法执行、严格模式未通过、诊断发现严重问题 |
 | `2` | EXIT_BLOCKED | 被安全策略拦截——模式不足（如 READ 下要求 apply）、受保护环境未过审批门 |
 | `3` | EXIT_CONFIG | 配置或用法错误——manifest 校验失败、参数错误、目标不存在（如无运行记录） |
 
@@ -109,7 +111,7 @@ inspect image-search/test
   run record: .ops/runs/run-20261016-084812-6879
 ```
 
-**输出怎么读**：第一行是 `项目/环境`；`os:` 给出内核与架构（跨机器执行时先看它——脚本可移植性问题多与此有关）；带 `!` 前缀的行是坏消息，`! dependencies failing: mysql, redis` 列出 check 非零的依赖、`! services failing: vector-search` 列出探测 FAILED 的服务，没有 `!` 行即全部通过；`run record:` 指向本次运行的记录目录。JSON 模式下 `facts`（os/disk/memory/runtime）、`disk_percent`、`dependencies[]`（逐项 PASS/FAIL）、`services[]`（逐服务健康）即上述内容的结构化版本。
+**输出怎么读**：第一行是 `项目/环境`；`os:` 给出内核与架构（跨机器执行时先看它——脚本可移植性问题多与此有关）；带 `!` 前缀的行是坏消息，`! dependencies failing: mysql, redis` 列出 check 非零的依赖、`! services failing: vector-search` 列出探测 FAILED 的服务，`?` 表示状态未知；`run record:` 指向本次运行的记录目录。JSON 模式下 `facts`（os/disk/memory/runtime）、`disk_percent`、`dependencies[]`（逐项 PASS/FAIL/UNKNOWN）、`services[]`（逐服务健康）即上述内容的结构化版本。
 
 **产出证据**：`evidence/inspect.json`——facts、依赖检查、服务探测的完整 JSON；配合 run 记录五件套（见本章末"运行记录解剖"）。
 
@@ -123,6 +125,7 @@ inspect image-search/test
 | `--mode` | 安全模式 `read` / `plan` / `apply`（默认 `read`；health 只需 read） |
 | `--actor` | 操作者标识，写入 run 记录留痕；默认取 `$COMPOUNDOPS_ACTOR` 或 `$USER` |
 | `--project-dir` | 目标项目根目录（默认当前目录） |
+| `--strict` | 必要项未通过或缺少证据时退出 1。verify 还要求必要服务的日志检查通过 |
 | `--json` | 输出机器可读 JSON |
 
 ```bash
@@ -133,19 +136,40 @@ $COMPOUNDOPS health --env test
 
 ```text
 health image-search/test: READY
-  api: READY — exit=0 api healthy
-  vector-search: READY — exit=0 vector-search healthy
-  frontend: READY — exit=0 frontend healthy
+  api: READY — check passed (exit=0) (local)
+  vector-search: READY — check passed (exit=0) (local)
+  frontend: READY — check passed (exit=0) (local)
+  dependency mysql: PASS — check passed (exit=0) (local)
+  dependency redis: PASS — check passed (exit=0) (local)
+  dependency kafka: PASS — check passed (exit=0) (local)
+  disk .: PASS — 60% used (below 85%) (local machine only)
+  Verified 7/7 checks, 7 passed, 0 abnormal, 0 unknown, 0 skipped.
   run record: .ops/runs/run-20261016-084814-fce0
 ```
 
 **SKIPPED 服务（v0.19.0 起）**：多拓扑项目里，不属于当前环境的服务（`environments` 未列出该环境，或其 `host` 角色不在该环境的 `hosts:` 表里）显示为 `SKIPPED — <原因>`，不参与 overall 评定——一套 manifest 描述多套部署拓扑时，health 反映的是所选拓扑自身的健康。`diagnose --service` 指定不在范围内的服务返回配置错误（退出码 3）；`inspect` 的 services 列表同样带 SKIPPED 条目与原因；diagnose 报告末尾有「Out-of-scope services (not probed)」一节。
 
-**输出怎么读**：总评聚合规则——任一服务 FAILED 即 `FAILED`（退出码 `1`）；否则任一依赖不可达、任一服务 DEGRADED 或出现告警则为 `DEGRADED`（退出码 `0`）；全绿才是 `READY`。每个服务一行 `名字: 状态 — 探测详情`；`!` 行是两类告警：`! dependency <名>: <详情>` 与 `! disk usage 91% on . (threshold 85%)`——后者是默认磁盘水位规则（`df -h .` 达到 85%），可用 manifest 的 `resources.disk` 按路径定向配置阈值，见第 8 章 FAQ。
+**如何判断**　每次重新采集，只评价清单中声明的项目和适用的磁盘。上一轮通过不能填补本轮缺失。按以下顺序取第一个符合条件的总评。
 
-**磁盘数据缺失**　默认路径和显式配置的路径均参与检查。探测失败或输出无法解析时，`health` 和 `verify` 至少为 DEGRADED，服务失败仍优先判为 FAILED。
+| 总评 | 含义 | 建议 |
+|---|---|---|
+| FAILED | 必要服务检查明确失败 | 优先查该服务及对应检查 |
+| DEGRADED | 依赖或可选服务检查失败，或磁盘达到告警阈值 | 先处理明确异常，再核实未知项 |
+| UNKNOWN | 仍有项目待核实，或除隐式磁盘之外没有适用的必要检查 | 核对环境、权限和检查配置 |
+| READY | 适用项都通过，且有默认磁盘以外的必要检查 | 确认检查范围覆盖当前决策 |
 
-**产出证据**：`evidence/health.json`——overall、逐服务 checks、依赖、`resources`（磁盘水位）与 `warnings` 的完整报告。
+例如，网页响应 200，数据库检查失败，备份和定时任务没有检查，本机盘正常。可向值班人员说明「发现异常。5 项中已核实 3 项，2 项待核实。请先排查数据库，再补充备份和任务记录。网页有响应，本机磁盘正常，远端磁盘仍需单独确认。」完全没列出的项目不会自动出现。已知缺口可先用 `backup: {}` 声明。见[示例清单](../examples/health.yaml)。
+
+**机器读取**　`health --json` 读取 `data.overall`，`verify --json` 读取 `data.status` 和 `data.health`。最外层 `ok` 对应退出码。服务的 `checks[0]`、依赖的 `check` 和 `resources.disk_paths[]` 共用 PASS、FAIL、WARN、UNKNOWN、SKIPPED。每项提供 `required`、`attempted`、`collected`、`evidence`、`http_status`、`reason`、`location` 与 `next_step`。检查报告不回显命令参数、响应正文或原始磁盘输出。旧键 `command` 保留为 null，`disk_raw` 为空字符串。
+
+- `collection` 表示取得观察结果的范围。所有适用项有结果为 complete，部分有结果为 partial，完全没有或没有适用项为 unavailable。收到 302 也算取得响应，仍可能无法验证就绪。
+- `coverage.expected` 统计适用的服务、依赖和磁盘，`attempted` 统计提交执行的数量。已核实 `verified = passed + abnormal`，异常包含 FAIL 和 WARN。其余计入 `unknown`。跳过项 `skipped` 单列。`percent` 为已核实数占应查数的百分比，保留一位小数，分母为零时为 null。verify 日志另计。
+- `location` 是执行位置，未尝试时仅表示路由。服务可在 `ssh:角色名` 执行，依赖和磁盘只在 `local` 或 `ssh:primary` 上检查。默认检查工作目录所在盘，阈值 85%。本机盘不能代表远端。磁盘读不到时为 UNKNOWN。告警阈值超出 1 到 100 时，即使已取得使用率，也会标为 UNKNOWN（`invalid_threshold`）。
+- 未配置、命令不存在、执行错误、超时、SSH 不可用分别有 `not_configured`、`command_missing`、`execution_error`、`timeout`、`transport`。自定义命令退出 127 或 9009 视为找不到命令，126 视为不能执行，其他常规非零退出按检查失败处理。
+
+**兼容与门禁**　默认必要服务明确失败、无法执行或 HTTP 输出无效时退出 1。仅缺检查、默认 3xx、依赖异常或磁盘问题仍可退出 0。升级时请核对原先依赖跳转或空输出的脚本。需要阻止带疑点的发布，可在变更前独立执行 `health --env test --strict --json`，变更后执行 `verify --env test --strict --json`。严格模式要求 `data.required_ready` 为 true，至少有一项适用的必要项目检查，且所有必要项（包括适用的磁盘）通过。只有可选检查和隐式磁盘时，即使核实比例为 100%，总评仍为 UNKNOWN。服务和依赖默认必需。`required: false` 仍影响总评，严格模式允许此项异常或未知。若还要所有可选项通过，请额外要求总评 READY。旧报告没有这些字段时需人工核实。
+
+**产出证据**　`evidence/health.txt` 保存与终端一致的摘要，省略本地运行目录。自动化使用 `evidence/health.json`。服务名和诊断事实名用于证据文件名，需为有效字符串且不能含路径分隔符等非法字符。环境变量名使用字母、数字、下划线且不能以数字开头。verify、diagnose 和部署失败采集使用 `[log command]` 代替日志命令参数，日志正文仍可能包含敏感内容。两份报告均会保留项目名称、环境名、角色和配置的磁盘路径，分享前请核对。
 
 ### `compoundops verify`
 
@@ -157,6 +181,7 @@ health image-search/test: READY
 | `--mode` | 安全模式 `read` / `plan` / `apply`（默认 `read`；verify 只需 read） |
 | `--actor` | 操作者标识，写入 run 记录留痕；默认取 `$COMPOUNDOPS_ACTOR` 或 `$USER` |
 | `--project-dir` | 目标项目根目录（默认当前目录） |
+| `--strict` | 必要项未通过或缺少证据时退出 1。verify 还要求必要服务的日志检查通过 |
 | `--json` | 输出机器可读 JSON |
 
 ```bash
@@ -167,13 +192,14 @@ $COMPOUNDOPS verify --env test
 
 ```text
 verify image-search/test: DEGRADED
+  ...
   ! vector-search: errors in path logs/vector-search.log
   run record: .ops/runs/run-20261016-084814-ba01
 ```
 
-**输出怎么读**：第一行给出总评（聚合规则同 health，另外日志命中时 READY/DEGRADED 降为 DEGRADED；只有 FAILED 才退出码 `1`）。示例里三个服务探测全部 READY，但关键日志扫描在 `logs/vector-search.log` 尾部命中了历史 FATAL 行——这正是 verify 的职责：把"进程在跑"与"日志在报错"分开呈现。`!` 行指明服务和命中的日志通道（`path <文件>` 或 ``command `<命令>` ``），据此决定是继续观察、翻 `evidence/verify.json` 里的 `log_findings`（每条含命中行原文），还是转入 diagnose 深挖。
+**输出怎么读**：第一行给出总评（聚合规则同 health，有日志发现时保留 FAILED，其余为 DEGRADED，退出条件见上文）。示例里三个服务探测全部 READY，但关键日志扫描在 `logs/vector-search.log` 尾部命中了历史 FATAL 行——这正是 verify 的职责：把"进程在跑"与"日志在报错"分开呈现。`!` 行指明服务和命中的日志通道（`path <文件>` 或 ``command `<命令>` ``），据此决定是继续观察、翻 `evidence/verify.json` 里的 `log_findings`（每条含命中行原文），还是转入 diagnose 深挖。
 
-**采集失败**　从 v0.21.2 起，所有平台的日志文件读取失败、日志命令被拒或超时都会产生 `log unavailable` 提示，`log_findings` 对应条目的 `available` 为 false。此时总评为 DEGRADED（退出 0），已有 FAILED 保持不变。成功读取空文件不会触发告警。
+**采集失败**　从 v0.21.2 起，所有平台的日志文件读取失败、日志命令被拒或超时都会产生 `log unavailable` 提示，`log_findings` 对应条目的 `available` 为 false。此时总评为 DEGRADED（必要服务在严格模式下退出 1），已有 FAILED 保持不变。成功读取空文件不会触发告警。
 
 **产出证据**：`evidence/verify.json`——`status`、完整 health 报告与 `log_findings`（服务、通道、命中行）。
 
@@ -243,7 +269,7 @@ deploy plan for image-search/test:
 $COMPOUNDOPS deploy --env test --mode apply --approve
 ```
 
-**输出怎么读**：plan 模式列出将要执行的命令（含超时）与 manifest 声明的回滚命令；召回的已验证风险以 `known risk <id> [<severity>]: <标题>` 列出，未审核的候选经验以 `? unverified candidate` 列出（候选仅展示，绝不作为 preflight 执行、不阻断）；`! preflight FAIL` / `! dependencies unreachable` 是计划里就可见的坏消息；最后一行提示加 `--mode apply` 才真正执行。APPLY 成功时控制台第一行是 `deploy <项目>/<环境>: executed, verified <总评>`（READY 或 DEGRADED——只要不是 FAILED 都算成功，退出码 `0`），随后是部署命令输出尾行；run 记录的 resolution 字段写作 `deployed and verified (<总评>)`。失败时退出码 `1`，人读输出直接列出证据路径（见下）。
+**输出怎么读**：plan 模式列出将要执行的命令（含超时）与 manifest 声明的回滚命令；召回的已验证风险以 `known risk <id> [<severity>]: <标题>` 列出，未审核的候选经验以 `? unverified candidate` 列出（候选仅展示，绝不作为 preflight 执行、不阻断）；计划中的 `dependency_failures` 与 `dependency_unknown` 分开记录，均只作提示。部署脚本执行后才运行默认健康检查。只有 READY 会显示 `verified READY`。UNKNOWN 或 DEGRADED 要检查 `data.health` 和 `data.deploy.executed`，切勿据此重跑或自动回滚。配置 `verify: health` 的自定义任务同样返回 `data.health`。rollback 只报告回滚脚本结果，恢复情况需另行验证。
 
 **产出证据**（部署失败时的证据地图——**试点教训**：2026-10-13 试点中根因只存在于 `docker logs` 里，此后失败必须留下日志）：
 
@@ -518,7 +544,7 @@ $COMPOUNDOPS runs show run-20261016-090143-276d
 
 ## Steps
 - **recall**: successful — 0 verified, 0 candidate(s) recalled
-- **inspect**: successful — 3 dependencies reachable
+- **inspect**: successful — 3 dependencies, 0 failed, 0 unknown
 - **preflight**: successful — 0 check(s) from recalled experience, 0 failing, 0 blocking
 - **plan**: successful — plan generated (plan-only run)
 
@@ -815,7 +841,7 @@ manifest 是 CompoundOps 认识一个项目的**唯一方式**：环境、服务
 | `project` | mapping | 必填 | 项目标识：`name`（必填非空字符串）、`description`（可选一行说明）、`version_command`（可选命令——deploy 成功后执行它抓制品版本，写入 run 记录的 `artifact_version` 与 `evidence/version.txt`；`runs report` 的时间线只收带版本的 deploy）、`team`（可选团队名——组织经验库按它选 `teams/<团队>/` 作用域,见第 5 章 `experience promote`） |
 | `environments` | mapping：环境名 → 环境定义 | 必填，至少一个 | 环境表：每个环境是一个执行目标（本机或 SSH 主机），所有工作流用 `--env` 按名选择 |
 | `services` | mapping：服务名 → 服务定义 | 可选 | 服务表：健康探测与日志通道的声明，供 health / verify / diagnose 与 deploy 失败取证消费 |
-| `dependencies` | list | 可选 | 项目之下的依赖清单：`name` + 可选 `check`（只读命令，exit 0 即视为可达）；inspect / health / diagnose 逐项探测 |
+| `dependencies` | list | 可选 | 依赖清单含 `name`、可选 `check`（只读命令，exit 0 表示通过，缺少检查为 UNKNOWN）及 `required`（默认 true）；inspect / health / diagnose 逐项探测 |
 | `test` | mapping | 可选 | `test` 工作流执行的命令（结构见"actions 与 tasks"） |
 | `deploy` | mapping | 可选 | `deploy` 工作流执行的命令，结构同 `test` |
 | `rollback` | mapping | 可选 | `rollback` 工作流执行的回滚命令，结构同 `test`；未声明时 rollback 以退出码 `3` 报配置错误 |
@@ -831,7 +857,7 @@ manifest 是 CompoundOps 认识一个项目的**唯一方式**：环境、服务
 
 使用 `compoundops runs report --root DIR --recursive --since 30 --json` 递归扫描。相对路径标识项目，组内按运行 ID 去重。按目录名识别的示例和备份分别列入 `examples` 和 `archives`，不进入主汇总。重名项目保留各自的路径，复制件记入 `duplicates`。不可读记录单列，无法确定时间的残片不计入窗口总数。默认仅扫描直接子目录。
 
-`runs show` 会检查常见 JSON 与 YAML 证据，异常位置列在 `evidence_errors`。历史记录保持原样。健康报告的 `collection` 描述服务和依赖的 SSH 采集覆盖情况。部分或全部无法连接时分别标为 `partial` 或 `unavailable`，仍保留原来的失败状态。
+`runs show` 会检查常见 JSON 与 YAML 证据，异常位置列在 `evidence_errors`。历史记录保持原样。健康报告的 `collection` 同时包含服务、依赖与磁盘，具体口径见 health 一节。
 
 ### 探针范围与证据完整性
 
@@ -941,17 +967,22 @@ manifest 里的相对路径（deploy/test/rollback/run 的 action 命令、healt
 | `type` | str | `process` | 信息性标签（如 `process` / `nginx` / `platform`）：不参与枚举校验，探测行为完全由 `health` 决定，它只帮人读 manifest |
 | `host` | str | — | 可选：环境 `hosts:` 里的角色名——该服务的健康探测、verify 日志扫描、diagnose 服务取证、deploy 失败日志采集都路由到角色主机执行；health/verify 报告里该服务带 `[角色名]` 标注。**范围规则（v0.19.0 起）**：声明了 `host` 的服务，在「有 `hosts:` 角色表但未定义该角色」的环境里不再探测，记为 SKIPPED 并附原因；无 `hosts:` 角色表的环境保持旧行为（回退到环境主目标执行） |
 | `environments` | 环境名列表 | 全部环境 | 可选（v0.19.0 起）：服务仅参与所列环境的 health / inspect / verify / diagnose 与 deploy 日志采集；未列出的环境里记为 SKIPPED 并附原因，不计入 overall 评定（既不算 FAILED 也不算 DEGRADED）。环境名必须是 manifest 已定义的，否则校验失败 |
-| `health` | mapping | 无 | 健康探测声明（见下表）。不声明 health 的服务在 health / verify 里直接计 READY，详情注明 no health check declared |
+| `health` | mapping | 无 | 健康探测声明（见下表）。未声明 health 时为 UNKNOWN |
+| `required` | bool | true | 是否参与严格模式的必要项判断，依赖也支持同名字段 |
 | `logs` | mapping | 无 | 日志通道声明：`paths`（文件清单）或 `command`（单条命令）**二选一**，同时声明会校验失败 |
 
 `health` 的四种探测类型，各自的必填键与实际探测命令（探测命令由 core 生成或原样使用，均按只读受信，READ 模式不拦截）：
 
 | `health.type` | 必填键 | 实际探测命令 | 通过标准 |
 |---|---|---|---|
-| `http` | `url` | `curl -sS -o /dev/null -w '%{http_code}' --max-time 5 <url>` | HTTP 状态码 2xx / 3xx |
+| `http` | `url` | 目标机上的 curl 或 Windows HttpWebRequest | 默认 2xx，3xx 待核实，其他状态码失败 |
 | `process` | `pattern` | `pgrep -f <pattern>` | exit 0（匹配到进程） |
 | `port` | `port` | `nc -z 127.0.0.1 <port>` | exit 0（端口可连接） |
 | `command` | `command` | 声明的命令原样执行 | exit 0 |
+
+HTTP 仅对 HTTP(S) 地址发起 GET，不跟随跳转。`expected_status: [200, 204]` 可替换默认规则，未列出的状态码失败。明确接受 302 也只证明收到预期响应。`contains` 在不超过 64 KiB 的 UTF-8 文本中做区分大小写的字面匹配，200 但不匹配也失败。超限或无效输出为 UNKNOWN。URL 中的用户名或密码会被拒绝。检查业务条件或 JSON 字段可用经审核的只读命令。端口可连、进程存在、HTTP 有响应均不能单独证明业务正常。
+
+服务的 `health.timeout` 可设 1 到 300 秒，HTTP 默认请求超时 5 秒，外层执行器默认保留 60 秒以容纳 SSH 连接和 PowerShell 启动。显式设置 HTTP 超时后，执行器额外预留 5 秒。其他类型默认 60 秒。依赖和磁盘固定 30 秒。HTTP 不主动重试，仍适用已有 SSH 读取重试策略。
 
 `health.type` 缺了对应必填键、或 type 本身不在这四个值里，都是校验错误（报错样例见本章末）。`command` 型探测是平台目标的惯用法——用一条平台查询命令当健康检查（[platform-integration-zh.md](platform-integration-zh.md)）。
 
@@ -1091,7 +1122,7 @@ error: invalid manifest <path> (1 issue(s)):
 | `ibmc` | 华为服务器（iBMC / Redfish）裸金属远程装机的项目 | 预填 `version_command`（BMC 固件版本）、lab/prod 双环境（prod `protected`，lab 免审批跑通）、`env` 的 `${IBMC_LAB_HOST}` 等引用、bmc 服务 command 型 health / logs、`read_only_commands`、`diagnose.facts`、`tasks.install-os`（装机触发：挂 ISO + 一次性光驱启动 + 上电，timeout 120）、`secrets`。接入流程见 [ibmc-provision-zh.md](ibmc-provision-zh.md) |
 | `mysql` | MySQL 实例运维（状态 + 备份）的项目 | 预填 `version_command`（引擎版本）、lab/prod 双环境（prod `protected`，lab 免审批跑通）、`env` 的 `${MYSQL_LAB_HOST}` 等引用、mysql 服务 command 型 health / logs、`read_only_commands`、`diagnose.facts`、`tasks.backup`（mysqldump `--single-transaction` + gzip，timeout 3600）、指向 `backups` 的 `resources.disk`（80% 预警）、`secrets`（operator 侧 4 个）。接入流程见 [db-ops-zh.md](db-ops-zh.md) |
 | `postgres` | PostgreSQL 实例运维（状态 + 备份）的项目 | 同 `mysql`，wrapper 换 `postgres-status.sh`（pg_isready + psql）与 `postgres-backup.sh`（`pg_dump -Fc`），引用 / secrets 前缀 `POSTGRES_*`。接入流程见 [db-ops-zh.md](db-ops-zh.md) |
-| `ai-service` | AI/算法服务（模型 Web 容器交付 + 远端推理/提取 + 向量库）的项目 | 预填 `version_command`（docker inspect 容器镜像）、curl command 型健康检查、`docker logs` 日志通道、`tasks.build-index`（长时建模任务，`verify: health`）、指向数据盘的 `resources.disk`、容器/加速器视角 `diagnose.facts`（docker ps/inspect、nvidia-smi，昇腾换 `npu-smi info`）；无 wrapper。实战范例见 [benchmark-case-template-zh.md](benchmark-case-template-zh.md) |
+| `ai-service` | AI/算法服务（模型 Web 容器交付 + 远端推理/提取 + 向量库）的项目 | 预填 `version_command`（docker inspect 容器镜像）、内置 HTTP 健康检查、`docker logs` 日志通道、`tasks.build-index`（长时建模任务，`verify: health`）、指向数据盘的 `resources.disk`、容器/加速器视角 `diagnose.facts`（docker ps/inspect、nvidia-smi，昇腾换 `npu-smi info`）；无 wrapper。实战范例见 [benchmark-case-template-zh.md](benchmark-case-template-zh.md) |
 
 `platform-cli` 模板额外脚手架四个**可执行** wrapper 脚本到 `scripts/`：`paas-status.sh` / `paas-deploy.sh` / `paas-rollback.sh` / `paas-logs.sh`（包平台 CLI / API 的薄封装，`PAAS_TOKEN` 从环境注入）。已存在的同名 wrapper **永不覆盖**——`--force` 只管 manifest，用户改过的 wrapper 一律保留。wrapper 的填写方法与六问调研见 [platform-integration-zh.md](platform-integration-zh.md)。
 
@@ -1327,7 +1358,7 @@ error: invalid manifest /.../my-app/.ops/project-ops.yaml (3 issue(s)):
 
 ### 4. 总评 DEGRADED 但服务全部正常——磁盘水位告警
 
-症状：`health` / `verify` 总评 DEGRADED（退出码 `0`），逐服务全部 READY，`!` 行是磁盘告警：`! disk usage 91% on . (threshold 85%)`。
+症状：`health` / `verify` 总评 DEGRADED（退出码 `0`），逐服务全部 READY，磁盘行是 WARN：`disk usage 91% on . (threshold 85%)`。
 
 若提示 `disk usage unavailable on <path>`，先检查目标路径是否存在、挂载是否正常、执行账号能否读取磁盘信息。该路径的 `percent` 为 null，`disk_percent` 仅取其他有效测量值的最大值，全部不可用时为 null。可从 `health --json` 的 `data.warnings` 或 `verify --json` 的 `data.health.warnings` 查看细节。
 

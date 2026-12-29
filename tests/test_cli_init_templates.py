@@ -337,13 +337,13 @@ class TestAiServiceTemplateManifest:
     def test_service_channels(self, tmp_path):
         m = self._load(tmp_path)
         web = m.services["web"]
-        assert web.health.type == "command"
-        assert web.health.command.startswith("curl -fsS")
+        assert web.health.type == "http"
+        assert web.health.url == "http://127.0.0.1:8080/api/status"
         assert web.logs is not None and web.logs.command.startswith("docker logs")
         for name, needle in (("extract", "gpu-host:8005/version"),
                              ("vector-db", "gpu-host:18080/health")):
             health = m.services[name].health
-            assert health.type == "command" and needle in health.command
+            assert health.type == "http" and needle in health.url
 
     def test_version_command_task_and_disk(self, tmp_path):
         m = self._load(tmp_path)

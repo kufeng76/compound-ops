@@ -262,7 +262,7 @@ class RunRecorder:
 
     def log_command(self, result: CommandResult) -> None:
         line = (
-            f"{_now()} host={result.host} exit={result.exit_code} "
+            f"{_now()} host={self.redact(result.host)} exit={result.exit_code} "
             f"status={result.status.value} cmd={self.redact(result.command)}\n"
         )
         with (self.run_dir / "commands.log").open("a", encoding="utf-8") as fh:
@@ -277,7 +277,16 @@ class RunRecorder:
     def redact_data(self, data):
         """Redact before serialization so escaping cannot hide or corrupt values."""
         if isinstance(data, dict):
-            return {key: self.redact_data(value) for key, value in data.items()}
+            # Fixed protocol tokens contain no manifest data. A literal secret
+            # fragment must not turn e.g. READY into an unrecognised enum.
+            states = {"READY", "FAILED", "DEGRADED", "UNKNOWN", "SKIPPED",
+                      "PASS", "WARN", "FAIL", "complete", "partial", "unavailable"}
+            return {
+                key: value if (key in ("status", "overall", "collection")
+                               and isinstance(value, str) and value in states)
+                else self.redact_data(value)
+                for key, value in data.items()
+            }
         if isinstance(data, list):
             return [self.redact_data(item) for item in data]
         return self.redact(data) if isinstance(data, str) else data
@@ -317,7 +326,7 @@ class RunRecorder:
         self.finished_at = _now()
         self._write_run_yaml()
         _atomic_write(self.run_dir / "status", status.value + "\n")
-        (self.run_dir / "summary.md").write_text(self._summary_md(), encoding="utf-8")
+        (self.run_dir / "summary.md").write_text(self.redact(self._summary_md()), encoding="utf-8")
         if self._lock_owned:
             _release_run_lock(self)
 
@@ -347,6 +356,11 @@ class RunRecorder:
                 p.name for p in (self.run_dir / "evidence").glob("*") if p.is_file()
             ),
         }
+        # Include the initial running record. Keep generated IDs, times and
+        # status enums intact even when a secret is a short substring.
+        for key in ("project", "environment", "actor", "artifact_version", "steps",
+                    "approvals", "problems", "resolution"):
+            data[key] = self.redact_data(data[key])
         _atomic_write(self.run_dir / "run.yaml",
                       yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
 

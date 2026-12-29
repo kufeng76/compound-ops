@@ -25,7 +25,7 @@ class TestBuildArgv:
 
     def test_workdir_wraps_with_cd(self):
         argv = build_argv(HostSpec(host="srv1", workdir="/srv/app"), "./scripts/deploy.sh")
-        assert argv[-1] == "cd /srv/app || exit $?; ./scripts/deploy.sh"
+        assert argv[-1] == "cd /srv/app || exit 126; ./scripts/deploy.sh"
 
     def test_env_exports_prefix(self):
         argv = build_argv(HostSpec(host="srv1"), "printenv", env={"FOO": "bar"})
@@ -292,3 +292,8 @@ class TestPasswordAuthRun:
         assert extra["SSH_ASKPASS_REQUIRE"] == "force"
         assert extra["SSH_ASKPASS"].endswith("askpass.sh")
         assert extra["DISPLAY"]
+
+
+def test_target_is_not_an_ssh_option():
+    assert build_argv(HostSpec(host="example.invalid"), "pwd")[-3:] == [
+        "--", "example.invalid", "pwd"]
