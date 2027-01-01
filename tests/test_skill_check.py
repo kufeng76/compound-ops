@@ -17,7 +17,7 @@ def _no_real_claude_plugin_state(monkeypatch):
     """A developer running the suite from inside Claude Code may carry
     CLAUDE_CONFIG_DIR / CLAUDE_CODE_PLUGIN_CACHE_DIR in the environment:
     the real plugin installs they point at must never leak into a test."""
-    for var in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR"):
+    for var in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "DSH_HOME"):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -609,3 +609,80 @@ class TestRemedyField:
 
         assert PLUGIN_REINSTALL in render("modified")
         assert PLUGIN_REMEDY in render("cli_newer")
+
+
+def install_fake_bundle(home, profile="web", version=__version__, spec="github:example/repo#v1"):
+    base = home / "profiles" / profile
+    root = base / "node_modules/compound-ops"
+    skill = install_fake(root / "skills")
+    (root / "package.json").write_text(json.dumps({"version": version}))
+    (base / "package.json").write_text(json.dumps({"dependencies": {"compound-ops": spec}}))
+    return skill
+
+
+@pytest.mark.parametrize("override", [None, "", "custom home"])
+def test_dsh_profile_copies(tmp_path, monkeypatch, capsys, override):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    home = tmp_path / (override or ".dsh")
+    if override is not None:
+        monkeypatch.setenv("DSH_HOME", str(home) if override else "")
+    desktop = install_fake_bundle(home, "desktop")
+    web = install_fake_bundle(home)
+    install_fake_bundle(home, "dev", spec="link:../checkout")
+    install_fake_bundle(home, "stale")
+    (home / "profiles/stale/package.json").write_text('{"dependencies": {}}')
+    install_fake_bundle(home, "broken")
+    (home / "profiles/broken/package.json").write_text("{")
+    install_fake(home / "skills")
+    assert main(["skill-check", "--json", "--project-dir", str(tmp_path)]) == 0
+    data = json.loads(capsys.readouterr().out)["data"]
+    assert data["overall"] == "ok"
+    assert [loc["path"] for loc in data["locations"]] == [str(desktop), str(web)]
+    for loc in data["locations"]:
+        assert loc["kind"] == "dsh-bundle" and loc["skill_version"] == __version__
+        assert loc["remedy"] is None
+
+
+@pytest.mark.parametrize("version,status", [
+    ("0.1.0", "cli_newer"), ("99.0.0", "skill_newer"), (__version__, "modified"),
+    (None, "drift_unknown"), ("invalid; echo bad", "drift_unknown"),
+])
+def test_dsh_drift_remedy(tmp_path, monkeypatch, capsys, version, status):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    skill = install_fake_bundle(tmp_path / ".dsh", "web", version)
+    (skill / "SKILL.md").write_text("different")
+    args = ["skill-check", "--project-dir", str(tmp_path)]
+    assert main([*args, "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)["data"]
+    assert data["overall"] == "needs_attention"
+    [loc] = data["locations"]
+    assert loc["status"] == status
+    target = version if status == "skill_newer" else __version__
+    prefix = "dsh plugin --profile web"
+    expected = f"{prefix} add github:kufeng76/compound-ops#v{target}"
+    if status == "modified":
+        expected = f"{prefix} remove compound-ops && {expected}"
+    assert loc["remedy"] == expected
+    assert main(args) == 0
+    report = capsys.readouterr().out
+    assert "[deepseek harness bundle]" in report and expected in report
+    assert "skill-install" not in report
+
+
+def test_dsh_desktop_reinstall_uses_plugin_page(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    skill = install_fake_bundle(tmp_path / ".dsh", "desktop")
+    (skill / "SKILL.md").write_text("different")
+    assert main(["skill-check", "--project-dir", str(tmp_path), "--json"]) == 0
+    [loc] = json.loads(capsys.readouterr().out)["data"]["locations"]
+    assert "Add plugin" in loc["remedy"] and "dsh plugin" not in loc["remedy"]
+    assert loc["remedy"].endswith(f"github:kufeng76/compound-ops#v{__version__}")
+
+
+def test_dsh_quotes_profile_in_remedy(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    skill = install_fake_bundle(tmp_path / ".dsh", "work; echo test", "0.1.0")
+    (skill / "SKILL.md").write_text("different")
+    assert main(["skill-check", "--project-dir", str(tmp_path), "--json"]) == 0
+    [loc] = json.loads(capsys.readouterr().out)["data"]["locations"]
+    assert loc["remedy"].startswith("dsh plugin --profile 'work; echo test' add ")

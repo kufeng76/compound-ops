@@ -28,6 +28,15 @@ jobs:
       - name: Lint the workflow files themselves
         run: docker run --rm -v "$PWD:/repo" --workdir /repo
              rhysd/actionlint:1.7.12 -no-color -oneline .github/workflows/*.yml
+      - name: Check the DeepSeek Harness entry point and packed bundle
+        run: |
+          node --check .dsh-plugin/index.mjs
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/bundle"
+          tar -xzf "$RUNNER_TEMP"/compound-ops-*.tgz -C "$RUNNER_TEMP/bundle"
+          for item in package.json .dsh-plugin locale skills/compound-ops; do
+            diff -r "$item" "$RUNNER_TEMP/bundle/package/$item"
+          done
       - name: Validate the plugin and marketplace manifests
         env:
           CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-config

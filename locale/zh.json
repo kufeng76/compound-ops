@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CompoundOps",
+    "description": "运行测试、预演部署、排查服务故障。请先用 pip install cumulops 单独安装 compoundops 命令行工具。"
+  }
+}

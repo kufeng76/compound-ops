@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "CumulOps"
-version = "0.24.0"
-description = "Turn deployment failures into reviewed preflight checks for existing scripts. A DevOps CLI for Codex, Claude Code and Cursor."
-keywords = ["devops", "deployment-automation", "preflight", "runbook", "codex", "claude-code", "cursor"]
+version = "0.25.0"
+description = "Turn deployment failures into reviewed preflight checks for existing scripts. A DevOps CLI for Codex, Claude Code, Cursor and DeepSeek Harness."
+keywords = ["devops", "deployment-automation", "preflight", "runbook", "codex", "claude-code", "cursor", "deepseek-harness"]
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "kufeng76" }]

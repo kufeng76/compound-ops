@@ -23,7 +23,7 @@ REPO = Path(__file__).resolve().parents[1]
 IN_GIT_CHECKOUT = (REPO / ".git").exists()
 NEEDS_GIT = pytest.mark.skipif(
     not IN_GIT_CHECKOUT,
-    reason="README.md is not copied into the wheel-check directory",
+    reason="requires the complete repository tree",
 )
 README = REPO / "README.md"
 GITHUB = "https://github.com/kufeng76/compound-ops/"

@@ -1,0 +1,3 @@
+- insert:
+    - id: compound-ops-skills
+      name: compound-ops/.dsh-plugin/index.mjs

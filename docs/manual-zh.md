@@ -1,6 +1,6 @@
 # CompoundOps 使用与操作手册
 
-> **版本声明**：本手册对应 CompoundOps **v0.24.0**。本手册命令与行为以仓库源码为准，用 `compoundops --version` 核对本地版本。
+> **版本声明**：本手册对应 CompoundOps **v0.25.0**。本手册命令与行为以仓库源码为准，用 `compoundops --version` 核对本地版本。
 
 **贡献者约定**
 
@@ -22,7 +22,7 @@
 
 ### 手册用法
 
-本手册对应 CompoundOps **v0.24.0**。命令与行为以仓库源码为准；拿不准时用 `$COMPOUNDOPS --version` 核对本地版本。
+本手册对应 CompoundOps **v0.25.0**。命令与行为以仓库源码为准；拿不准时用 `$COMPOUNDOPS --version` 核对本地版本。
 
 手册中的 `$COMPOUNDOPS` 是调用占位符：已把 `compoundops` 装上 PATH 的读者可直接把它替换为 `compoundops`。除非另有说明，示例命令都假设当前目录（cwd）在目标项目的根目录——本手册统一使用仓库自带的示例项目 `examples/image-search`。
 
@@ -67,7 +67,7 @@
 
 ## 2. 安装与升级
 
-Python 3.10+ 环境运行 `pip install cumulops`。本手册对应 **v0.24.0**。旧版用户可运行 `python -m pip install --upgrade cumulops`。安装、可选的三端接入与升级顺序见[快速入门](quickstart-zh.md)第 1、3 节。先更新 CLI，再按原安装方式更新 Skill，最后运行 `compoundops skill-check`。
+Python 3.10+ 环境运行 `pip install cumulops`。本手册对应 **v0.25.0**。旧版用户可运行 `python -m pip install --upgrade cumulops`。安装、可选的 Agent 接入与升级顺序见[快速入门](quickstart-zh.md)第 1、3 节。先更新 CLI，再按原安装方式更新 Skill，最后运行 `compoundops skill-check`。
 
 ## 3. 工作流 runbook：inspect / test / deploy / rollback / verify / health / diagnose
 
@@ -1204,11 +1204,11 @@ manifest 缺失时以退出码 `3` 报 `no .ops/project-ops.yaml under <根目�
 
 ### `compoundops skill-install`
 
-**何时用**：把 compound-ops 的 Agent Skills 技能包装到 Claude Code / Codex / Cursor（同一包、三端发现）。三种安装位置：
+**何时用**：把 compound-ops 的 Agent Skills 技能包装到 Claude Code / Codex / Cursor / DeepSeek Harness。三种安装位置：
 
 若设置了 `CLAUDE_CONFIG_DIR`，Claude Code 的用户级安装与巡检会使用该配置目录下的 `skills`。下文列默认路径。
 
-- **用户级 `--host`**：`claude`（默认）写 `~/.claude/skills`；`codex` 写 `~/.agents/skills`；`cursor` 写 `~/.cursor/skills`；`all` 写 `~/.claude/skills` + `~/.agents/skills` 两处——共享目录 `~/.agents/skills` 被 Codex 与 Cursor 原生读取。
+- **用户级 `--host`**：`claude`（默认）写 `~/.claude/skills`；`codex` 写 `~/.agents/skills`；`cursor` 写 `~/.cursor/skills`；`all` 写 `~/.claude/skills` + `~/.agents/skills` 两处——共享目录 `~/.agents/skills` 可由 Codex、Cursor 和 DeepSeek Harness 读取。
 - **项目级 `--project <DIR>`**：写入 `<DIR>/.agents/skills` 与 `<DIR>/.claude/skills` 两处，提交进仓库后同事克隆即得（团队推荐的分发方式，quickstart §3）；`--project` 不带值时 DIR 取当前目录。
 - **自定义 `--target <目录>`**：显式技能目录，覆盖 `--host`；与 `--project` 互斥，同时给以退出码 `3` 拒绝。
 
@@ -1232,18 +1232,22 @@ $COMPOUNDOPS skill-install --host all
 ```text
 installed compound-ops skill v0.7.0 to /home/you/.claude/skills/compound-ops (~/.claude/skills)
 installed compound-ops skill v0.7.0 to /home/you/.agents/skills/compound-ops (~/.agents/skills)
-~/.agents/skills is read natively by Codex and Cursor
+~/.agents/skills is read natively by Codex, Cursor and DeepSeek Harness
 then try: 使用 $compound-ops 检查当前项目开发环境
 ```
 
 ### `compoundops skill-check`
 
-**何时用**：升级后（或任何时候）巡检磁盘上已安装的 skill 副本与当前 CLI 包内文件是否漂移——`skill-install` 是写侧，本命令是读侧。检查位置有三类：用户级三个宿主目录（`~/.claude/skills`、`~/.agents/skills`、`~/.cursor/skills`）；项目级（`--project-dir` 下的 `.claude/skills` 与 `.agents/skills`）；以及 Claude Code 插件方式安装的副本——只认 Claude Code 插件根目录（`$CLAUDE_CODE_PLUGIN_CACHE_DIR`，未设则为 Claude 配置目录 `$CLAUDE_CONFIG_DIR/plugins`，再未设则 `~/.claude/plugins`）下 `installed_plugins.json` 里记录的安装，也就是 Claude Code 实际加载的那一份；marketplace 检出目录和插件升级后残留的旧版本目录不在其列。同一目录经多条途径可达只列一次。判定：与包内文件**逐文件字节比对**决定是否漂移，副本的 `VERSION` 标记只决定方向；插件副本没有 `VERSION`，方向由插件清单（`.claude-plugin/plugin.json`）的 `version` 决定，取不到版本时只报"方向未知"。**恒退出码 `0`**——巡检是建议性的，漂移只提醒不报错（quickstart 的升级流程因此能拿它当最后一步验证）。
+**何时用**：升级后（或任何时候）巡检磁盘上已安装的 skill 副本与当前 CLI 包内文件是否漂移——`skill-install` 是写侧，本命令是读侧。检查位置有四类：用户级三个宿主目录（`~/.claude/skills`、`~/.agents/skills`、`~/.cursor/skills`）；项目级（`--project-dir` 下的 `.claude/skills` 与 `.agents/skills`）；Claude Code 插件方式安装的副本——只认 Claude Code 插件根目录（`$CLAUDE_CODE_PLUGIN_CACHE_DIR`，未设则为 Claude 配置目录 `$CLAUDE_CONFIG_DIR/plugins`，再未设则 `~/.claude/plugins`）下 `installed_plugins.json` 里记录的安装，也就是 Claude Code 实际加载的那一份；marketplace 检出目录和插件升级后残留的旧版本目录不在其列。
+
+第四类是 DeepSeek Harness bundle。`skill-check` 读取 `$DSH_HOME/profiles/<名称>/package.json`（`DSH_HOME` 未设或为空时使用 `~/.dsh`），只检查 `dependencies` 中登记的 `compound-ops`，跳过 `link:` 开发副本。版本来自该 profile 下的 `node_modules/compound-ops/package.json`。手动放在 `~/.dsh/skills` 的副本不在检查范围内。
+
+同一目录经多条途径可达只列一次。判定：与包内文件**逐文件字节比对**决定是否漂移，副本的 `VERSION` 标记只决定方向；插件副本没有 `VERSION`，方向由插件清单（`.claude-plugin/plugin.json`）的 `version` 决定，取不到版本时只报"方向未知"。**恒退出码 `0`**——巡检是建议性的，漂移只提醒不报错（quickstart 的升级流程因此能拿它当最后一步验证）。
 
 | 参数 | 说明 |
 |---|---|
 | `--project-dir` | 目标项目根目录（默认当前目录；决定项目级检查位置） |
-| `--json` | 输出机器可读 JSON（`cli_version`、逐位置 `locations`——每条带 `kind`（`user` / `project` / `plugin`）、`overall`） |
+| `--json` | 输出机器可读 JSON（`cli_version`、逐位置 `locations`——每条带 `kind`（`user` / `project` / `plugin` / `dsh-bundle`）、`overall`） |
 
 ```bash
 $COMPOUNDOPS skill-check
@@ -1260,12 +1264,15 @@ overall: not installed
 装过副本时的行样式（截取）：
 
 ```text
-skill check (cli v0.7.0):
-  /home/you/.claude/skills/compound-ops   match (v0.7.0)
-  /home/you/.agents/skills/compound-ops   cli newer (v0.7.0 > v0.5.0, 2 differing) — remedy: compoundops skill-install --host all
-  /home/you/.claude/plugins/cache/compound-ops/compound-ops/0.5.0/skills/compound-ops   [claude code plugin]   cli newer (v0.7.0 > v0.5.0, 2 differing) — remedy: claude plugin update compound-ops@compound-ops
+skill check (cli v0.25.0):
+  /home/you/.claude/skills/compound-ops   match (v0.25.0)
+  /home/you/.agents/skills/compound-ops   cli newer (v0.25.0 > v0.5.0, 2 differing) — remedy: compoundops skill-install --host all
+  /home/you/.claude/plugins/cache/compound-ops/compound-ops/0.5.0/skills/compound-ops   [claude code plugin]   cli newer (v0.25.0 > v0.5.0, 2 differing) — remedy: claude plugin update compound-ops@compound-ops
+  /home/you/.dsh/profiles/web/node_modules/compound-ops/skills/compound-ops   [deepseek harness bundle]   match (v0.25.0)
 overall: needs attention
 ```
+
+DSH 的 `desktop` 由桌面应用管理。按提示在插件页移除旧副本，再用带版本标签的 Git 地址安装。其他 profile 按提示使用 `dsh plugin`。重装前请保留需要的本地修改。
 
 **输出怎么读**：每行一个副本，五种状态——`match`（与包内一致）；`cli newer`（CLI 更新，重装即可，remedy 已印在行尾）；`skill newer`（副本更新，先升级 CLI 再重装）；`modified locally`（同版本但文件被本地改过）；`differs, direction unknown`（无版本标记或标记不可解析，先把 CLI 升到匹配的 tag）。差异计数按 missing / differing / extra 三类给出。`overall` 聚合：全部 `match` 才是 `ok`，否则 `needs attention`，一处副本都没有则 `not installed`。Claude Code 插件安装的副本行内带 `[claude code plugin]` 标记，remedy 是 `claude plugin` 命令而非 `skill-install`：CLI 较新时为 `claude plugin update compound-ops@compound-ops`（`update` 没有会话内的 `/plugin` 形式）；同版本但文件不同则为先卸载再安装（`update` 在最新版本上不会重装）；插件较新时同样先升级 CLI。对插件副本跑 `skill-install` 修不好它，只会多装出重复的一份。
 

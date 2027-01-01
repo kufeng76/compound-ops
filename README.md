@@ -10,7 +10,7 @@
 Keep your shell scripts or Compose workflow. CompoundOps records a failed deploy
 and lets a teammate review a preflight check. When a **verified** lesson matches
 and its **high-severity check fails**, the CLI blocks the retry by default.
-A candidate alone cannot run checks. Use the CLI alone or with Codex, Claude Code or Cursor.
+A candidate alone cannot run checks. Use the CLI alone or with Codex, Claude Code, Cursor or DeepSeek Harness.
 
 [中文快速入门](https://github.com/kufeng76/compound-ops/blob/main/docs/quickstart-zh.md) ·
 [English quickstart](https://github.com/kufeng76/compound-ops/blob/main/docs/quickstart.md) ·
@@ -125,6 +125,22 @@ format can also take the skill straight from this repository with
 `npx skills add kufeng76/compound-ops`; the CLI is still required, because the
 skill only tells the agent how to drive it.
 
+### DeepSeek Harness
+
+Install the CLI separately. Add the skill bundle to the profile you use
+(replace `web` as needed). The terminal command requires `dsh` and `pnpm`.
+
+```bash
+python -m pip install --upgrade cumulops
+dsh plugin --profile web add github:kufeng76/compound-ops#v0.25.0
+compoundops skill-check
+```
+
+In Desktop, paste `github:kufeng76/compound-ops#v0.25.0`
+into **Plugins → Add plugin**. Look for `[deepseek harness bundle]` and
+`match` in the check output. For upgrades, follow the profile-specific
+command from `skill-check`. The bundle contains only the skill.
+
 ## The loop
 
 ```
@@ -166,8 +182,8 @@ library lets one project's verified lessons protect another. Details:
 [docs/experience-loop.md](https://github.com/kufeng76/compound-ops/blob/main/docs/experience-loop.md).
 
 **Host-agnostic.** The logic lives in the `compoundops` CLI; the skill is a
-thin policy layer in the open Agent Skills format, so Claude Code, Codex and
-Cursor all drive the same core.
+thin policy layer in the open Agent Skills format, so Claude Code, Codex,
+Cursor and DeepSeek Harness all drive the same core.
 
 ## What it is not
 
@@ -196,7 +212,7 @@ Windows operators can manage Linux over SSH and run local PowerShell projects.
 For Windows SSH targets, set `platform: windows` on the environment or host role.
 See [Windows setup and limitations](https://github.com/kufeng76/compound-ops/blob/main/docs/architecture.md#windows-targets).
 
-Version 0.24.x, maintained by one person, with no independent usage confirmed yet.
+Version 0.25.x, maintained by one person, with no independent usage confirmed yet.
 The projects above are maintained by the author. Issues
 get a first reply within about 48 hours; there is no SLA.
 [ROADMAP.md](https://github.com/kufeng76/compound-ops/blob/main/ROADMAP.md) lists what is planned and how to vote on it;
@@ -262,6 +278,7 @@ Development setup, test expectations and the pull-request flow are in
 - `src/compoundops/manifest/templates/` — the `init --template` manifests
 - `examples/image-search/` — a simulated project; `sh demos/run-all.sh`
 - `docs/` — design documents (English) and the Chinese guides
+- `package.json`, `.dsh-plugin/` and `locale/` — DeepSeek Harness bundle and plugin details
 - `.claude-plugin/` — the Claude Code plugin and marketplace manifests (the repository is its own marketplace)
 - `tests/` — the test suite: `uv sync --extra dev && uv run --extra dev pytest`
 

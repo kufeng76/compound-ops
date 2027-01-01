@@ -1,6 +1,13 @@
 ---
 name: compound-ops
-description: Run delivery and operations tasks for a project through the compoundops CLI — environment inspection, tests, deployment, health checks, and evidence-driven diagnosis — with safety modes and operational-experience recall. Use for local demos, configuration previews and when the user asks to check or set up a dev environment, run pre-release tests, deploy to test/prod, verify or health-check a deployment, troubleshoot a service failure, or capture an incident as reusable experience. NOT for writing application code, and NOT for ad-hoc SSH improvisation when a compoundops workflow covers the task.
+description: >-
+  Run delivery and operations tasks for a project through the compoundops CLI:
+  environment inspection, tests, deployment, health checks and evidence-driven
+  diagnosis, with safety modes and experience recall. Use for local demos,
+  configuration previews, dev-environment checks, pre-release tests, deploys,
+  health checks, service troubleshooting and incident capture. NOT for writing
+  application code, and NOT for ad-hoc SSH improvisation when a compoundops
+  workflow covers the task.
 ---
 
 # CompoundOps
@@ -35,8 +42,9 @@ Run `compoundops skill-check --json` next. If overall is not "ok", tell the
 user which installed copies drifted and the remedy shown (if the skill side
 is newer, the user upgrades the CLI first — their pip command — then applies
 the remedy). Run skill-install only after the user agrees, and never for a
-copy Claude Code installed as a plugin: its remedy is a `claude plugin`
-command.
+managed copy. Use the reported `claude plugin` command for a Claude Code
+plugin. For a DeepSeek Harness bundle, follow the reported `dsh plugin`
+command or the Desktop plugin page instructions.
 
 ## Routing: user intent → command
 

@@ -85,7 +85,8 @@ jobs:
           python -m venv /tmp/wheelvenv
           /tmp/wheelvenv/bin/pip install dist/*.whl pytest
           mkdir /tmp/wheelcheck
-          cp -R tests examples docs skills templates LICENSE pyproject.toml .claude-plugin /tmp/wheelcheck/
+          cp -R tests examples docs skills templates LICENSE README.md pyproject.toml .claude-plugin \
+            package.json .dsh-plugin locale /tmp/wheelcheck/
           cd /tmp/wheelcheck
           /tmp/wheelvenv/bin/python -m pytest tests/ -q
 

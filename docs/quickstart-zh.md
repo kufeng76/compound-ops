@@ -6,7 +6,7 @@ CompoundOps 复用已有脚本。两项服务先启动，第三项缺运行库�
 
 在 Python 3.10+ 虚拟环境中安装 CumulOps，使用命令 compoundops。全程可单用 CLI，无需模型、密钥或 Skill。Windows 用户可直接看文末 PowerShell 小节。
 
-**安装 v0.24.0**。已有旧版时加上 `--upgrade`。升级后先核对版本，再运行演示。
+**安装 v0.25.0**。已有旧版时加上 `--upgrade`。升级后先核对版本，再运行演示。
 
 ```bash
 python -m pip install cumulops
@@ -158,11 +158,11 @@ $COMPOUNDOPS validate
 
 > 请判断项目适合哪类模板，说明预计创建和保留的文件及已有脚本映射。仅预览，不写入、不连接远端、不执行项目脚本。CLI 不支持预览就说明限制并停止。
 
-**安装 Skill**（让 Agent 工具能用自然语言驱动；Claude Code / Codex / Cursor
+**安装 Skill**（让 Agent 工具能用自然语言驱动；Claude Code / Codex / Cursor / DeepSeek Harness
 共用同一个技能包，格式遵循开放的 Agent Skills 标准）：
 
 ```bash
-# 三端一次装全（写入 ~/.claude/skills + ~/.agents/skills）
+# 安装到两个共享目录（写入 ~/.claude/skills + ~/.agents/skills）
 compoundops skill-install --host all
 ```
 
@@ -182,8 +182,19 @@ compoundops skill-install --project
 /plugin install compound-ops@compound-ops
 ```
 
-两种方式任选。`skill-install` 同时适用于 Codex 和 Cursor；插件方式仅限
-Claude Code。
+**DeepSeek Harness（DSH）** 可直接读取 `--host codex` 或 `--host all` 写入的
+`~/.agents/skills`。如需在指定 profile 中管理插件，可选择安装 bundle。
+请把 `web` 换成实际使用的 profile 名称，确保命令行能找到 `dsh` 和 `pnpm`。
+
+```bash
+# skip-in-doc-test
+dsh plugin --profile web add github:kufeng76/compound-ops#v0.25.0
+compoundops skill-check
+```
+
+桌面版可在插件页的 **Add plugin** 中粘贴 `github:kufeng76/compound-ops#v0.25.0`。
+请使用包含版本标签的完整 Git 地址，npm 上的同名包属于其他项目。
+bundle 只提供 skill，CLI 需单独安装。重启该 profile 后加载插件。
 
 预览前请同时更新 Skill 与 CLI。旧版 Skill 可能自动写配置或投递反馈。首次试用可用[Two tasks · 双语试用卡](trial.md)手动反馈。只有核对过目标与命令，才请 Agent 运行只读体检。
 
@@ -194,6 +205,8 @@ Claude Code。
 ```bash
 pip install --upgrade cumulops
 ```
+
+仅当原先用 `--host all` 安装时，才执行下面这一步。
 
 ```bash
 compoundops --version && compoundops skill-install --host all
@@ -213,6 +226,10 @@ $COMPOUNDOPS skill-check
 `skill-install`，升到新版本用 `claude plugin update compound-ops@compound-ops`。
 `skill-check` 同样会检查这份副本（标注 `[claude code plugin]`），发现漂移时给出
 修复用的 `claude plugin` 命令——这时再跑 `skill-install` 只会多装出重复的一份。
+
+DSH 副本会标注 `[deepseek harness bundle]`。若未显示 `match`，请核对并按提示执行
+该 profile 的 `dsh plugin` 命令。桌面版更换版本时，先移除旧插件，再粘贴新版本的
+Git 地址。装好后再跑一次 `skill-check`，无需另跑 `skill-install`。
 
 ## 目标环境在 PaaS/运维平台上？
 

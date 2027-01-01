@@ -43,6 +43,7 @@ def test_skill_install_json(tmp_path, capsys):
 def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.delenv("DSH_HOME", raising=False)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     return tmp_path
 
@@ -53,9 +54,10 @@ def test_default_host_is_claude(tmp_path, monkeypatch):
     assert (home / ".claude" / "skills" / "compound-ops" / "SKILL.md").is_file()
 
 
-def test_host_codex_uses_shared_agents_dir(tmp_path, monkeypatch):
+def test_host_codex_uses_shared_agents_dir(tmp_path, monkeypatch, capsys):
     home = _home(tmp_path, monkeypatch)
     assert main(["skill-install", "--host", "codex"]) == 0
+    assert "DeepSeek Harness" in capsys.readouterr().out
     assert (home / ".agents" / "skills" / "compound-ops" / "SKILL.md").is_file()
 
 
@@ -66,8 +68,8 @@ def test_host_cursor(tmp_path, monkeypatch):
 
 
 def test_host_all_covers_claude_and_agents(tmp_path, monkeypatch):
-    # ~/.agents/skills is discovered natively by both Codex and Cursor,
-    # so `all` = ~/.claude/skills + ~/.agents/skills (three hosts, two copies)
+    # ~/.agents/skills is discovered natively by Codex, Cursor and DeepSeek Harness,
+    # so `all` = ~/.claude/skills + ~/.agents/skills (four hosts, two copies)
     home = _home(tmp_path, monkeypatch)
     assert main(["skill-install", "--host", "all"]) == 0
     assert (home / ".claude" / "skills" / "compound-ops" / "SKILL.md").is_file()

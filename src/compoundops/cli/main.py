@@ -144,10 +144,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     skill_p = sub.add_parser("skill-install", parents=[common],
                              help="install the compound-ops skill for Claude Code, "
-                                  "Codex and Cursor (one Agent Skills package)")
+                                  "Codex, Cursor and DeepSeek Harness")
     skill_p.add_argument("--host", default="claude", choices=["claude", "codex", "cursor", "all"],
                          help="user-level install target (default: %(default)s; "
                               "'all' installs for Claude Code and ~/.agents/skills. "
+                              "DeepSeek Harness also reads ~/.agents/skills. "
                               "Claude uses $CLAUDE_CONFIG_DIR/skills or ~/.claude/skills)")
     skill_p.add_argument("--project", nargs="?", const=".", default=None, metavar="DIR",
                          help="install into a project's .agents/skills/ and .claude/skills/ "
@@ -720,7 +721,7 @@ def do_skill_install(args: argparse.Namespace) -> int:
             ("project .claude/skills", pdir / ".claude" / "skills"),
         ]
         note = (f"commit {pdir}/.agents/skills and {pdir}/.claude/skills so every "
-                "agent tool (Claude Code, Codex, Cursor) discovers the skill on clone")
+                "agent tool (Claude Code, Codex, Cursor, DeepSeek Harness) discovers the skill on clone")
     elif getattr(args, "target", None):
         dests = [("custom", Path(args.target))]
         note = None
@@ -733,8 +734,8 @@ def do_skill_install(args: argparse.Namespace) -> int:
             if name == "claude" and os.environ.get("CLAUDE_CONFIG_DIR"):
                 label = "$CLAUDE_CONFIG_DIR/skills"
             dests.append((label, user_skills_dir(name)))
-        note = ("~/.agents/skills is read natively by Codex and Cursor"
-                if host == "all" else None)
+        note = ("~/.agents/skills is read natively by Codex, Cursor and DeepSeek Harness"
+                if host in ("all", "codex") else None)
 
     try:
         results = []
@@ -1022,18 +1023,14 @@ def do_approve(args: argparse.Namespace, project_dir: Path) -> int:
 def do_skill_check(args: argparse.Namespace, project_dir: Path) -> int:
     from compoundops.skillcheck import (
         check_location, discover_locations, overall_remedy, package_files,
-        read_plugin_version, render_report, remedy_for,
+        render_report,
     )
 
     pkg = package_files()
     locations = []
     for kind, path in discover_locations(project_dir):
         entry = {"path": str(path), "kind": kind}
-        entry.update(check_location(
-            path, pkg,
-            version=read_plugin_version(path) if kind == "plugin" else None))
-        if entry["status"] != "match":
-            entry["remedy"] = remedy_for(path, kind, entry["status"])  # kind-aware overwrite
+        entry.update(check_location(path, pkg, kind=kind))
         locations.append(entry)
     if locations:
         overall = ("ok" if all(loc["status"] == "match" for loc in locations)

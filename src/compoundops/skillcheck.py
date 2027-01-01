@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 from contextlib import ExitStack
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -51,14 +53,24 @@ def read_plugin_version(skill_dir: Path) -> str | None:
     copy sits at <plugin root>/skills/compound-ops with no VERSION marker,
     and the plugin manifest one level up declares the version. None when
     there is no readable manifest or no usable version."""
+    return _manifest_version(skill_dir.parent.parent / ".claude-plugin" / "plugin.json")
+
+
+def _manifest_version(path: Path) -> str | None:
     try:
-        manifest = json.loads(
-            (skill_dir.parents[1] / ".claude-plugin" / "plugin.json")
-            .read_text(encoding="utf-8"))
-    except (OSError, ValueError, IndexError):
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return None
     version = manifest.get("version") if isinstance(manifest, dict) else None
     return version.strip() or None if isinstance(version, str) else None
+
+
+def read_bundle_version(skill_dir: Path) -> str | None:
+    version = _manifest_version(skill_dir.parent.parent / "package.json")
+    # Only release versions may be interpolated into a Git install command.
+    if version and re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", version):
+        return version
+    return None
 
 
 def compare_versions(a: str, b: str) -> int | None:
@@ -89,11 +101,24 @@ PLUGIN_REINSTALL = ("claude plugin uninstall compound-ops@compound-ops"
                     " && claude plugin install compound-ops@compound-ops")
 
 
-def remedy_for(path: Path | str, kind: str, status: str | None = None) -> str:
+def remedy_for(path: Path | str, kind: str, status: str | None = None,
+               skill_version: str | None = None) -> str:
     """Install/refresh command for one installed copy (also
     surfaced in --json so agents get the fix, not just humans)."""
     if kind == "plugin":
         return PLUGIN_REINSTALL if status == "modified" else PLUGIN_REMEDY
+    if kind == "dsh-bundle":
+        # Keep the profile path, even if pnpm symlinks the package elsewhere.
+        profile = Path(path).parents[3].name
+        tag = skill_version if status == "skill_newer" and skill_version else __version__
+        spec = f"github:kufeng76/compound-ops#v{tag}"
+        if profile.lower() == "desktop":
+            return f"In DeepSeek Harness Desktop, remove compound-ops, then Add plugin: {spec}"
+        command = f"dsh plugin --profile {shlex.quote(profile)}"
+        add = f"{command} add {spec}"
+        if status == "modified":
+            return f"{command} remove compound-ops && {add}"
+        return add
     parts = Path(path).parts
     if kind == "project":
         return "compoundops skill-install --project"
@@ -124,7 +149,7 @@ def _installed_files(path: Path) -> dict[str, str] | None:
 
 
 def check_location(path: Path, pkg: dict[str, str] | None = None,
-                   version: str | None = None) -> dict:
+                   version: str | None = None, *, kind: str = "user") -> dict:
     """Spec §4.1 decision table for one installed copy. Every non-match
     verdict carries a `remedy`; a match carries none (null). `version`
     stands in for the VERSION marker of a copy that keeps its version
@@ -132,12 +157,20 @@ def check_location(path: Path, pkg: dict[str, str] | None = None,
     # Read the copy before package_files(): a copy that cannot be walked must
     # verdict drift_unknown even when the caller did not pass pkg (the test
     # for this monkeypatches Path.rglob, which package_files() also uses).
-    marker = read_marker(path) or version
+    if kind == "dsh-bundle":
+        marker = read_bundle_version(path)
+    else:
+        marker = read_marker(path) or version
+        if kind == "plugin" and marker is None:
+            marker = read_plugin_version(path)
+
+    def verdict(status: str, diff: dict) -> dict:
+        return {"status": status, "skill_version": marker, "diff": diff,
+                "remedy": None if status == "match" else remedy_for(path, kind, status, marker)}
+
     installed = _installed_files(path)
     if installed is None:
-        return {"status": "drift_unknown", "skill_version": marker,
-                "diff": {"reason": "directory unreadable"},
-                "remedy": remedy_for(path, "user")}
+        return verdict("drift_unknown", {"reason": "directory unreadable"})
     pkg = pkg if pkg is not None else package_files()
     missing = [k for k in pkg if k not in installed]
     differing = [k for k in pkg if k in installed and installed[k] != pkg[k]]
@@ -145,21 +178,15 @@ def check_location(path: Path, pkg: dict[str, str] | None = None,
     diff = {"missing": len(missing), "differing": len(differing),
             "extra": len(extra)}
     if not (missing or differing or extra):
-        return {"status": "match", "skill_version": marker, "diff": diff,
-                "remedy": None}
-    base = {"skill_version": marker, "diff": diff}
-    if marker is None:
-        return {"status": "drift_unknown", **base, "remedy": None}
-    order = compare_versions(__version__, marker)
+        return verdict("match", diff)
+    order = compare_versions(__version__, marker) if marker else None
     if order is None:
-        return {"status": "drift_unknown", **base, "remedy": None}
+        return verdict("drift_unknown", diff)
     if order > 0:
-        return {"status": "cli_newer", **base,
-                "remedy": remedy_for(path, "user")}
+        return verdict("cli_newer", diff)
     if order < 0:
-        return {"status": "skill_newer", **base,
-                "remedy": remedy_for(path, "user")}
-    return {"status": "modified", **base, "remedy": remedy_for(path, "user")}
+        return verdict("skill_newer", diff)
+    return verdict("modified", diff)
 
 
 def claude_config_dir() -> Path:
@@ -219,10 +246,30 @@ def plugin_skill_dirs() -> list[Path]:
     return dirs
 
 
+def dsh_skill_dirs() -> list[Path]:
+    """Read installed dependencies only. A link: spec points to a developer checkout."""
+    home = Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh")
+    try:
+        profiles = sorted((home / "profiles").iterdir())
+    except OSError:
+        return []
+    dirs = []
+    for profile in profiles:
+        try:
+            manifest = json.loads((profile / "package.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        deps = manifest.get("dependencies") if isinstance(manifest, dict) else None
+        spec = deps.get("compound-ops") if isinstance(deps, dict) else None
+        if isinstance(spec, str) and spec and not spec.startswith("link:"):
+            dirs.append(profile / "node_modules/compound-ops/skills/compound-ops")
+    return dirs
+
+
 def discover_locations(project_dir: Path) -> list[tuple[str, Path]]:
     """(kind, path) for every existing installed copy — user-level hosts,
-    the project's .claude/.agents skill dirs, and the copy Claude Code
-    installed as the compound-ops plugin. A copy reachable both ways
+    the project's .claude/.agents skill dirs, Claude Code plugins and
+    DeepSeek Harness bundles. A copy reachable both ways
     (project dir == HOME) is listed once."""
     found: list[tuple[str, Path]] = []
     seen: set[Path] = set()
@@ -240,6 +287,8 @@ def discover_locations(project_dir: Path) -> list[tuple[str, Path]]:
         _add("project", proj / a / b / "compound-ops")
     for skill_dir in plugin_skill_dirs():
         _add("plugin", skill_dir)
+    for skill_dir in dsh_skill_dirs():
+        _add("dsh-bundle", skill_dir)
     return found
 
 
@@ -255,11 +304,13 @@ def render_report(data: dict) -> str:
     lines = [f"skill check (cli v{data['cli_version']}):"]
     for loc in data["locations"]:
         remedy = (loc.get("remedy")
-                  or remedy_for(loc["path"], loc["kind"], loc["status"]))
+                  or remedy_for(loc["path"], loc["kind"], loc["status"], loc["skill_version"]))
         ver = f" (v{loc['skill_version']})" if loc["skill_version"] else ""
-        # a plugin copy's cache path says nothing about what it is
-        head = (f"  {loc['path']}" + ("   [claude code plugin]"
-                                      if loc["kind"] == "plugin" else ""))
+        head = f"  {loc['path']}"
+        if loc["kind"] == "plugin":
+            head += "   [claude code plugin]"
+        elif loc["kind"] == "dsh-bundle":
+            head += "   [deepseek harness bundle]"
         if loc["status"] == "match":
             lines.append(f"{head}   match{ver}")
         elif loc["status"] == "cli_newer":

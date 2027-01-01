@@ -1,0 +1,10 @@
+{
+  "name": "compound-ops",
+  "version": "0.25.0",
+  "description": "CompoundOps for DeepSeek Harness. Run delivery and operations tasks through the compoundops CLI with read, plan and apply modes.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "files": ["skills/compound-ops", ".dsh-plugin/cordis.patch.yml", ".dsh-plugin/index.mjs", "locale/*.json"],
+  "engines": { "dsh": ">=0.2.2-rc.5" },
+  "dsh": { "bundle": { "patch": "./.dsh-plugin/cordis.patch.yml" } }
+}

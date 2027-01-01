@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CompoundOps",
+    "description": "Run tests, plan deployments and diagnose service failures. Install the compoundops CLI separately with pip install cumulops."
+  }
+}

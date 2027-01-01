@@ -4,7 +4,7 @@
 
 An **agentic delivery & operations toolkit**: a small host-agnostic Python core +
 CLI (`compoundops`) and a thin agent skill (`skills/compound-ops/`). Agents
-(Claude Code, Codex, Cursor) drive the CLI; the CLI enforces safety, executes
+(Claude Code, Codex, Cursor, DeepSeek Harness) drive the CLI; the CLI enforces safety, executes
 deterministically, records evidence, and maintains operational memory.
 
 The product is the loop, not a platform:
@@ -18,7 +18,7 @@ Record → Learn → Human Review → Verified Experience → next Recall
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  Host: Claude Code / Codex / Cursor (Agent Skills format)   │
+│  Hosts: Claude Code / Codex / Cursor / DeepSeek Harness     │
 │    └─ skills/compound-ops/SKILL.md — policy, routing,       │
 │       evidence & recall requirements. No business logic.    │
 ├─────────────────────────────────────────────────────────────┤
@@ -254,12 +254,15 @@ manifest commands or a repair plan under APPLY. The CLI must never "see error
 
 ## 9. Host decoupling
 
-Core + CLI know nothing about Claude Code. The skill depends only on:
+Workflow execution is independent of the host. The skill depends only on:
 (1) the `compoundops` binary on PATH, (2) file conventions under `.ops/`,
 (3) generic agent capabilities (run commands, read files, ask the human).
-No host-specific tool names in skill prose; stable `--json` + exit codes are
-the agent contract. The same package serves Claude Code, Codex and Cursor — all
-three read the open Agent Skills format; `skill-install` places it per host.
+Stable `--json` output and exit codes form the agent contract. Claude Code,
+Codex, Cursor and DeepSeek Harness share one Agent Skills package.
+The DSH bundle registers only its own skills directory with the host’s
+filesystem provider. The CLI stays separate. `skill-check` reads the
+Claude Code registry and DSH profile dependencies alongside ordinary
+skill directories. Each host manages its own plugin updates.
 
 ## 10. Scope
 

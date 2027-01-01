@@ -10,7 +10,7 @@ Repair the runtime and all three services reach READY.
 Install CumulOps in a Python 3.10+ virtual environment. The command is
 compoundops. No model, key or skill required. On Windows see PowerShell below.
 
-**Install v0.24.0**. Add `--upgrade` if you already have an older version.
+**Install v0.25.0**. Add `--upgrade` if you already have an older version.
 Check the version before running the demo.
 
 ```bash
@@ -201,7 +201,7 @@ To inspect files only, use `--target DIR` with a new scratch directory.
 > explain the limitation and stop.
 
 **Install the skill** so your agent can drive the CLI in natural language —
-one package serves Claude Code, Codex and Cursor:
+one package serves Claude Code, Codex, Cursor and DeepSeek Harness:
 
 ```bash
 # both user-level locations at once (Claude profile + ~/.agents/skills)
@@ -226,8 +226,21 @@ date:
 /plugin install compound-ops@compound-ops
 ```
 
-Either route works. `skill-install` also serves Codex and Cursor; the plugin
-route is Claude Code-specific.
+**DeepSeek Harness (DSH)** can read the shared `~/.agents/skills` copy from
+`--host codex` or `--host all`. To manage the skill in one profile, install
+the bundle instead. Use your profile name in place of `web`. The terminal
+route needs `dsh` and `pnpm` on PATH.
+
+```bash
+# skip-in-doc-test
+dsh plugin --profile web add github:kufeng76/compound-ops#v0.25.0
+compoundops skill-check
+```
+
+On Desktop, paste `github:kufeng76/compound-ops#v0.25.0`
+into **Plugins → Add plugin**. The bundle provides the skill only. Install
+the CLI separately and restart the profile to load the skill. Use the Git
+address including its tag, as the bare npm name belongs to another package.
 
 Use the updated skill and CLI for previews. Older skills may scaffold or
 submit feedback automatically. Use the [Two tasks · 双语试用卡](trial.md) for voluntary
@@ -241,6 +254,8 @@ skill:
 ```bash
 pip install --upgrade cumulops
 ```
+
+Only for copies installed with `--host all`, run the following step.
 
 ```bash
 compoundops --version && compoundops skill-install --host all
@@ -263,6 +278,11 @@ updates instead of `skill-install`: bring it to the new version with
 copy as well (marked `[claude code plugin]`) and, when it drifts, prints the
 `claude plugin` command that fixes it — `skill-install` would only add a
 duplicate copy.
+
+For a DSH bundle, look for `[deepseek harness bundle]` and `match`.
+If the files differ, review the `dsh plugin` command for that profile.
+To change a pinned tag in Desktop, remove the bundle and add the new Git
+address. Recheck after installation. Skip `skill-install` for managed copies.
 
 ## Deploying to a PaaS or an in-house ops platform?
 
